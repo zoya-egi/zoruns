@@ -2,7 +2,7 @@
 /* ZoRuns: no account, no backend. Everything lives in this browser's localStorage. */
 const $ = s => document.querySelector(s), KEY = 'zoruns.v1';
 const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-const TYPES = {easy:'Easy run',quality:'Quality run',long:'Long run',strength:'Strength',mobility:'Mobility',cross:'Cross-train',rest:'Rest'};
+const TYPES = {easy:'Easy run',quality:'Quality run',long:'Long run',strength:'Strength',mobility:'Mobility',yoga:'Yoga',cross:'Cross-train',rest:'Rest'};
 const RUN = ['easy','quality','long'];
 const GOALS = [['faster','Run faster'],['distance','Run a distance'],['strength','Get stronger'],['flex','More flexible'],['loss','Lose weight']];
 const EQ = [['gym','Full gym'],['db','Dumbbells'],['bands','Bands'],['bike','Bike'],['pool','Pool'],['treadmill','Treadmill'],['foam','Foam roller']];
@@ -61,23 +61,12 @@ function algoPlan(p) {
   return out;
 }
 
-/* ---------- Optional AI generation (user supplies own API key; stored only in this browser) ---------- */
-async function aiPlan(p, key) {
-  const sys = 'You are an experienced running and strength coach. Build a progressive week-by-week plan from the athlete JSON. Respect goals, equipment, day preferences (prefs: weekday index 0=Mon, "auto" = your choice), injuries and notes. Include a deload every 4th week. Return ONLY JSON: {"workouts":[{"week":1,"day":0,"type":"easy|quality|long|strength|mobility|cross|rest","title":"","desc":"","dist":0}]} where dist is miles for runs, else omit.';
-  const r = await fetch('https://api.anthropic.com/v1/messages', {method:'POST',
-    headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body:JSON.stringify({model:'claude-sonnet-5-5', max_tokens:12000, system:sys, messages:[{role:'user', content:JSON.stringify(p)}]})});
-  const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
-  const txt = j.content.map(c => c.text || '').join('').replace(/```json|```/g, '');
-  return JSON.parse(txt).workouts.map(w => ({id:uid(), date:add(p.start, (w.week - 1) * 7 + w.day), type:TYPES[w.type] ? w.type : 'easy', title:w.title, desc:w.desc, dist:w.dist, done:false}));
-}
-
 /* ---------- Views ---------- */
 function vPlan() {
   const p = P();
   if (!p) return `<h2>Welcome</h2><p>Create your first plan.</p><button data-act="tab" data-tab="new">Start intake</button>`;
   const cur = add(p.start, ui.week * 7);
-  let h = `<div class="row"><button data-act="wk" data-d="-1">◀</button><b>${esc(p.name)}: Week ${ui.week + 1}/${p.weeks}</b><button data-act="wk" data-d="1">▶</button></div><p class="muted">${cur} to ${add(cur, 6)}</p>`;
+  let h = `<div class="row"><button data-act="wk" data-d="-1">◀</button><b>${esc(p.name)}: Week ${ui.week + 1}/${p.weeks}</b><button data-act="wk" data-d="1">▶</button></div><p class="muted">${cur} to ${add(cur, 6)}</p>` + planNotes(p);
   for (let i = 0; i < 7; i++) {
     const date = add(cur, i), ws = p.workouts.filter(w => w.date === date), fl = S.flags.filter(f => f.date === date);
     h += `<section class="day ${date === today() ? 'today' : ''}"><b>${DAYS[i]} ${date.slice(5)}</b>`
@@ -137,27 +126,9 @@ function vProg() {
 function vPlans() {
   return `<h2>Plans</h2><button data-act="tab" data-tab="new">+ New plan</button>
   ${S.plans.map(p => `<div class="card ${p.id === S.active ? '' : 'done'}"><b>${esc(p.name)}</b> <span class="muted">${p.weeks} wks from ${p.start}</span><br><button data-act="use" data-id="${p.id}">Open</button> <button data-act="delplan" data-id="${p.id}">Delete</button></div>`).join('')}
-  <h3>Settings</h3><form data-form="settings"><label>Anthropic API key (optional, enables AI plans; stays in this browser)</label><input type="text" name="key" value="${esc(S.settings.key)}" autocomplete="off"><button>Save key</button></form>
+  <h3>Settings</h3><form data-form="settings"><label>AI proxy URL (recommended: your backend endpoint that calls the AI, keeps the key off the device)</label><input type="text" name="proxy" value="${esc(S.settings.proxy)}" placeholder="https://your-worker.example.com/plan"><label>Or Anthropic API key (personal use only; stays in this browser)</label><input type="text" name="key" value="${esc(S.settings.key)}" autocomplete="off"><button>Save</button></form>
   <h3>Backup</h3><p class="muted">Data lives in this browser only. Clearing site data erases it, so export now and then.</p>
   <button data-act="export">Export backup</button><label>Import backup</label><input type="file" accept=".json" data-act="import">`;
-}
-
-function vNew() {
-  const dayPrefs = DAYS.map((d, i) => `<label class="c">${d}<select name="d${i}">${['auto','rest',...Object.keys(TYPES).filter(k => k !== 'rest')].map(o => `<option>${o}</option>`).join('')}</select></label>`).join('');
-  return `<h2>New plan intake</h2><form data-form="intake">
-  <label>Plan name</label><input type="text" name="name" value="My plan">
-  <fieldset><legend>Goals (check all that apply)</legend>${GOALS.map(([k, v]) => `<label class="c"><input type="checkbox" name="goals" value="${k}"> ${v}</label>`).join('')}</fieldset>
-  <label>Target race / distance / time / weight target</label><input type="text" name="target">
-  <label>Plan length</label><select name="weeks"><option>8</option><option selected>12</option><option>16</option></select>
-  <label>Start date</label><input type="date" name="start" value="${today()}">
-  <fieldset><legend>About you</legend><input type="number" name="age" placeholder="Age"><input type="text" name="sex" placeholder="Sex"><input type="text" name="height" placeholder="Height"><input type="text" name="weight" placeholder="Weight"></fieldset>
-  <fieldset><legend>Current fitness</legend><label>Weekly miles now</label><input type="number" name="miles"><label>Typical long run (mi)</label><input type="number" name="longRun"><label>Recent race results</label><input type="text" name="race"></fieldset>
-  <label>Training days per week</label><select name="days">${[2,3,4,5,6,7].map(n => `<option ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select>
-  <fieldset><legend>Preferred workout by weekday</legend>${dayPrefs}</fieldset>
-  <fieldset><legend>Equipment available</legend>${EQ.map(([k, v]) => `<label class="c"><input type="checkbox" name="eq" value="${k}"> ${v}</label>`).join('')}</fieldset>
-  <label>Injuries, health, preferences, nutrition, schedule limits</label><textarea name="notes" rows="5"></textarea>
-  ${S.settings.key ? '<label class="c"><input type="checkbox" name="ai" checked> Use AI coach to build the plan</label>' : '<p class="muted">Add an API key under Plans to enable AI plans. Otherwise the built-in generator is used.</p>'}
-  <br><button>Build my plan</button></form>`;
 }
 
 function render() {
@@ -208,21 +179,10 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, d = new FormData(f), kind = f.dataset.form;
-  if (kind === 'settings') { S.settings.key = d.get('key').trim(); save(); alert('Saved'); return render(); }
+  if (kind === 'settings') { S.settings.key = d.get('key').trim(); S.settings.proxy = d.get('proxy').trim(); save(); alert('Saved'); return render(); }
   if (kind === 'log') {
     const n = k => +d.get(k) || 0, l = {id:uid(), date:d.get('date'), type:d.get('type'), dist:n('dist'), mins:n('mins'), rpe:n('rpe'), weight:n('weight'), notes:d.get('notes'), wid:d.get('wid')};
     S.logs.push(l); const w = l.wid && P() && findW(l.wid); if (w) w.done = true; ui.logFor = null; save(); return render();
   }
-  if (kind === 'intake') {
-    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Building…';
-    const p = {name:d.get('name') || 'My plan', goals:d.getAll('goals'), target:d.get('target'), weeks:+d.get('weeks'), start:monday(d.get('start') || today()),
-      days:+d.get('days'), miles:+d.get('miles') || 0, longRun:+d.get('longRun') || 0, race:d.get('race'), eq:d.getAll('eq'), prefs:{}, notes:d.get('notes'),
-      profile:{age:d.get('age'), sex:d.get('sex'), height:d.get('height'), weight:d.get('weight')}};
-    for (let i = 0; i < 7; i++) p.prefs[i] = d.get('d' + i);
-    let workouts;
-    if (d.get('ai') && S.settings.key) { try { workouts = await aiPlan(p, S.settings.key); } catch (err) { alert('AI plan failed (' + err.message + '). Using the built-in generator.'); } }
-    p.workouts = workouts || algoPlan(p); p.id = uid(); p.created = today();
-    S.plans.push(p); S.active = p.id; setWeekToNow(p); ui.tab = 'plan'; save(); render();
-  }
 });
-setWeekToNow(P()); render();
+addEventListener('DOMContentLoaded', () => { setWeekToNow(P()); render(); });
