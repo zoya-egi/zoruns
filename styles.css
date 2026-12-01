@@ -1,0 +1,22 @@
+/* Wireframe styling only. Mobile-first. */
+*{box-sizing:border-box}
+body{font:16px/1.4 system-ui,sans-serif;margin:0;padding:0 0 70px;max-width:640px;margin-inline:auto}
+header,main{padding:8px 12px}
+h1{font-size:20px;margin:0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;border-top:1px solid #888;background:#fff}
+nav button{flex:1;padding:14px 0;border:0;background:none;font-size:15px}
+nav button.on{font-weight:bold;border-top:3px solid #000}
+button,select,input,textarea{font:inherit;padding:8px;margin:2px 0;max-width:100%}
+input[type=text],input[type=number],input[type=date],select,textarea{width:100%}
+label{display:block;margin:8px 0 2px;font-weight:600}
+label.c{font-weight:400;display:inline-block;margin-right:10px}
+fieldset{border:1px solid #aaa;margin:10px 0}
+.day{border:1px solid #888;padding:8px;margin:8px 0}
+.day.today{border:2px solid #000}
+.card{border:1px dashed #666;padding:6px;margin:6px 0}
+.card.done{opacity:.5}
+.flag{background:#eee;padding:6px;margin:6px 0;font-size:14px}
+.muted{color:#666;font-size:14px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.chart{width:100%;border:1px solid #aaa;margin:4px 0}
+.chart rect{fill:#555}.chart text{font-size:9px}
