@@ -38,3 +38,30 @@ progress{width:100%}
 #toast{position:fixed;left:12px;right:12px;bottom:70px;background:#000;color:#fff;padding:10px;z-index:9}
 .quip{border:2px solid #000;padding:8px;margin:8px 0;font-style:italic}
 details{margin:8px 0}
+/* v3: mobile-first sheets, drag and drop, workout parts, delight */
+button,select{min-height:40px}
+body.noscroll{overflow:hidden}
+#sheet .bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20}
+#sheet .sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow:auto;background:#fff;z-index:21;border-radius:14px 14px 0 0;padding:10px 14px 24px;max-width:640px;margin-inline:auto;box-shadow:0 -4px 20px rgba(0,0,0,.3)}
+.grab{width:40px;height:5px;background:#bbb;border-radius:3px;display:block}
+.grip{touch-action:none;cursor:grab;font-size:22px;padding:2px 10px;border:1px solid #888;user-select:none;-webkit-user-select:none;background:#fff}
+.chip{touch-action:none;display:inline-block;border:1px solid #666;padding:2px 5px;margin:1px;font-size:12px;background:#fff;user-select:none;-webkit-user-select:none}
+.chip.ok{background:#ddd}
+.ghost{position:fixed;z-index:60;pointer-events:none;background:#000;color:#fff;padding:6px 10px;transform:translate(-50%,-130%);font-size:13px;border-radius:6px}
+.over{outline:3px dashed #000;background:#eee}
+body.dragging{user-select:none;-webkit-user-select:none}
+.cell{min-height:64px}.cell .d{font-size:12px}
+.parts{margin:6px 0}
+.pt{border-top:1px dotted #bbb;padding:8px 0}
+.pn{font-weight:600;margin-bottom:4px}
+.pl{display:flex;gap:10px;align-items:center;font-weight:400;margin:0}
+.pl input{width:28px;height:28px;margin:0;flex:none}
+.act{width:100%;margin-top:4px}
+.set{display:flex;gap:8px;align-items:center;margin:4px 0}.set .pl{flex:none;min-width:84px}.set .act{flex:1;margin:0}
+.strip{border:1px solid #888;padding:8px;margin:6px 0}.strip small{display:block;color:#555}
+.subnav{display:flex;gap:4px;overflow-x:auto;margin:6px 0}.subnav button{flex:none}.subnav .on{font-weight:bold;border-bottom:3px solid #000}
+.feel button.on{outline:2px solid #000}
+.trophies{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tr{border:1px dashed #999;padding:6px;text-align:center;opacity:.6}.tr.on{opacity:1;border:2px solid #000}.tr span{font-size:26px;display:block}.tr small{display:block;color:#555}
+canvas.confetti{position:fixed;inset:0;pointer-events:none;z-index:70}
+[hidden]{display:none!important}

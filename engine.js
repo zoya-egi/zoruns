@@ -201,3 +201,47 @@ function icsFor(p, ws, time) {
   L.push('END:VCALENDAR'); return L.map(fold).join('\r\n');
 }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+
+/* ---------- Per-exercise recommendations and actual values ---------- */
+function paceOf(s) {
+  if (!s) return null; s = String(s).trim(); const t = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/); let mins;
+  if (t) mins = t[3] ? +t[1] * 60 + +t[2] + +t[3] / 60 : +t[1] + +t[2] / 60; else { mins = parseFloat(s); if (!isFinite(mins)) return null; }
+  const d = s.match(/(\d+(?:\.\d+)?)\s*(km|k\b|mi|mile)/i), key = /half/i.test(s) ? 13.1 : /marathon/i.test(s) ? 26.2 : null, dist = d ? (/^k/i.test(d[2]) ? +d[1] * .6214 : +d[1]) : key;
+  if (/\/\s*(mi|mile)|per mile/i.test(s) || !dist) return mins >= 3 && mins <= 25 ? mins : null;
+  return mins / dist;
+}
+function recPace(p, type) {
+  const I = p?.intake || {}, easy = paceOf(I.easyPace), now = paceOf(I.fNow) || paceOf(I.race), goal = paceOf(I.fGoal);
+  if (type === 'quality') return goal || now || null; return easy || (now ? now + 1.5 : null);
+}
+function partPh(p, w, x) {
+  if (x.ph) return x.ph; const t = x.t;
+  if (w.type === 'easy' || w.type === 'long') { if (/^(Easy run|Run )/i.test(t)) { const r = recPace(p, w.type); return r ? `pace, ${fmtPace(r)}/mi` : 'pace (min/mi)'; } return /stride/i.test(t) ? 'how did they feel?' : ''; }
+  if (w.type === 'quality') { if (/\bx\b|tempo/i.test(t)) { const r = recPace(p, 'quality'); return r ? `pace, ${fmtPace(r)}/mi` : 'pace (min/mi)'; } return ''; }
+  if (w.type === 'strength') { const m = t.match(/(\d+)\s*sec/i) || t.match(/(\d+)\s*(?:reps|per)/i); return /sec/i.test(t) ? `${m ? m[1] : 30} seconds` : `${m ? m[1] : 10} reps @ lb`; }
+  if (w.type === 'cross') return 'minutes or distance';
+  return '';
+}
+function logInfo(w) {
+  const p = P(), notes = []; let mins = 0;
+  (w.parts || []).forEach(x => { const vs = x.v.filter(Boolean); if (vs.length) notes.push(`${x.t}: ${vs.join(' / ')}`); });
+  if ((w.type === 'easy' || w.type === 'long') && w.dist) { const m = (w.parts || [])[0], pace = paceOf(m?.v?.[0]) || paceOf(m?.ph?.match(/\d{1,2}:\d{2}/)?.[0]) || recPace(p, w.type); if (pace) mins = Math.round(pace * w.dist * 10) / 10; }
+  else if (w.type === 'cross') { const m = (w.parts?.[0]?.t || '').match(/(\d+)\s*min/); if (m) mins = +m[1]; }
+  return {mins, notes:notes.join('\n')};
+}
+function ensureParts(p) {
+  let si = 0, mi = 0, yi = 0, changed = false;
+  [...p.workouts].sort((a, b) => a.date.localeCompare(b.date)).forEach(w => {
+    if ((w.parts || []).length || w.type === 'rest') { w.parts = normParts(w.parts); return; }
+    const wk = Math.max(0, Math.floor((parse(w.date) - parse(p.start)) / 6048e5)), deload = wk % 4 === 3; let o = null;
+    if (w.type === 'strength') { o = {title:si % 2 ? 'Strength B: upper body' : 'Strength A: lower body', desc:strengthDesc(deload), parts:strengthParts(p, si++, deload)}; }
+    else if (w.type === 'mobility') o = {parts:mobParts(p, mi++, wk)};
+    else if (w.type === 'yoga') o = yogaSession(p, yi++, wk, w.date, deload);
+    else if (w.type === 'cross') o = crossFor(p, 40);
+    else if (w.type === 'quality') { const q = qualityFor(wk); o = {title:q.title, desc:'Warm up well; the hard parts should feel controlled, not all-out.', parts:q.parts}; }
+    else if (w.type === 'long') o = {parts:[{t:`Run ${w.dist || 5} mi at conversational pace`}, {t:'Fuel and water practice every 20-30 min'}, {t:'Cool-down: 5 min walk and light stretch'}]};
+    else if (w.type === 'easy') o = {parts:[{t:`Easy run ${w.dist || 3} mi, conversational`}]};
+    if (o) { changed = true; w.parts = normParts(o.parts); if (o.title && ['strength', 'quality'].includes(w.type)) w.title = o.title; if (o.desc && (['strength', 'quality'].includes(w.type) || !w.desc)) w.desc = o.desc; w.meta = w.meta || {w:wk, deload}; }
+  });
+  return changed;
+}

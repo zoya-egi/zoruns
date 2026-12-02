@@ -2,7 +2,7 @@
 /* Views: Profile (equipment, health record, plans, settings), Nutrition, Journal, Progress. */
 
 /* ---------- Health ---------- */
-const healthForm = () => `<form data-form="health" class="card"><b>Report injury / illness</b><label>What happened?</label><select name="kind"><option value="injury">Injury or pain</option><option value="illness">Illness</option><option value="period">Period / cycle</option></select><label>Area (for injuries)</label><select name="area">${AREAS.map(a => `<option>${a}</option>`).join('')}</select><label>Severity</label><select name="sev"><option value="1">Mild</option><option value="2">Moderate</option><option value="3">Severe</option></select><label>Started</label><input type="date" name="start" value="${today()}"><label>Expected days to recover (blank = coach decides)</label><input type="number" min="1" name="days"><label>Notes (symptoms, what aggravates it)</label><textarea name="notes"></textarea><label class="c"><input type="checkbox" name="adj" checked> Adjust my upcoming workouts</label><br><button>Save and adjust plan</button> <button type="button" data-act="cancel">Cancel</button></form>`;
+const healthForm = () => `<form data-form="health"><h3>Report injury / illness</h3><label>What happened?</label><select name="kind" data-act="typesel"><option value="injury">Injury or pain</option><option value="illness">Illness</option><option value="period">Period / cycle</option></select><div data-for="injury"><label>Where does it hurt?</label><select name="area">${AREAS.map(a => `<option>${a}</option>`).join('')}</select></div><label>Severity</label><select name="sev"><option value="1">Mild</option><option value="2">Moderate</option><option value="3">Severe</option></select><label>Started</label><input type="date" name="start" value="${today()}"><label>Expected days to recover (blank = coach decides)</label><input type="number" min="1" name="days"><label>Notes (symptoms, what aggravates it)</label><textarea name="notes"></textarea><label class="c"><input type="checkbox" name="adj" checked> Adjust my upcoming workouts</label><br><button>Save and adjust plan</button></form>`;
 async function applyHealth(e) {
   const p = P(); if (!p) return 0;
   const from = e.start > today() ? e.start : today(), targets = p.workouts.filter(w => !w.done && w.type !== 'rest' && w.date >= from && w.date <= add(healthEnd(e), 7)).slice(0, 40);
@@ -38,16 +38,21 @@ forms.equip = async (f, d) => {
   toast('Updating upcoming workouts…'); const n = await adjustEquipment(p, added, removed);
   toast(`Equipment updated. ${n} upcoming workout${n === 1 ? '' : 's'} refreshed; the rest of your plan is unchanged.`);
 };
+const PTABS = [['plans', 'Plans'], ['equip', 'Equipment'], ['health', 'Health'], ['me', 'You'], ['ai', 'AI & data']];
+forms.me = (f, d) => { S.settings.name = d.get('name').trim(); S.settings.bday = d.get('bday'); S.settings.cue = d.get('cue').trim(); toast('Saved. Nice to meet you' + (S.settings.name ? ', ' + S.settings.name : '') + '.'); };
+Object.assign(actions, {
+  ptab: b => { ui.ptab = b.dataset.k; },
+  aitest: async () => { if (!aiReady()) { toast('Add a proxy URL or API key first.'); return true; } toast('Testing…'); try { await callAI({model:'claude-sonnet-5-5', max_tokens:50, system:'Reply with only the JSON {"ok":true}', messages:[{role:'user', content:'ping'}]}); toast('Connected. AI coaching is ready.'); } catch (err) { toast('Could not connect: ' + err.message); } return true; }
+});
 function vProf() {
-  const p = P(), src = Object.keys(S.equip).length ? S.equip : (p?.intake || {}), hs = [...S.health].sort((a, b) => b.start.localeCompare(a.start));
-  return `<h2>Profile</h2>
-  <h3>Equipment</h3><p class="muted">Add or remove equipment any time. Only upcoming workouts that use equipment get refreshed; the rest of your plan keeps going.</p><form data-form="equip">${eqForm(src)}<button>Update equipment</button></form>
-  <h3>Health record</h3><button data-act="healthform">+ Report injury / illness</button>${ui.form === 'health' ? healthForm() : ''}
-  ${hs.map(e => `<div class="card ${e.end || healthEnd(e) < today() ? 'done' : ''}"><b>${KIND[e.kind]}${e.area ? ': ' + esc(e.area) : ''}</b> (${SEVL[e.sev - 1]})<br>${e.start} to ${healthEnd(e)} ${e.end ? '(resolved)' : healthEnd(e) < today() ? '(past expected date)' : '(active)'}${e.notes ? '<br>' + esc(e.notes) : ''}<br>${e.end ? '' : `<button data-act="resolve" data-id="${e.id}">I'm better</button> `}<button data-act="delhealth" data-id="${e.id}">Delete</button></div>`).join('') || '<p class="muted">Nothing recorded.</p>'}
-  <h3>Plans</h3><button data-act="newplan">+ New plan</button>
-  ${S.plans.map(x => `<div class="card ${x.id === S.active ? '' : 'done'}"><b>${esc(x.name)}</b> <span class="muted">${x.weeks} wks from ${x.start}</span><br><button data-act="use" data-id="${x.id}">Open</button> <button data-act="delplan" data-id="${x.id}">Delete</button></div>`).join('')}
-  <h3>AI settings</h3><form data-form="settings"><label>AI proxy URL (recommended: your backend endpoint that calls the AI)</label><input type="text" name="proxy" value="${esc(S.settings.proxy)}" placeholder="https://your-worker.example.com/plan"><label>Or Anthropic API key (personal use only; stays in this browser)</label><input type="text" name="key" value="${esc(S.settings.key)}" autocomplete="off"><button>Save</button></form>
-  <h3>Backup</h3><p class="muted">Data lives in this browser only. Clearing site data erases it, so export now and then.</p><button data-act="export">Export backup</button><label>Import backup</label><input type="file" accept=".json" data-act="import">`;
+  const p = P(), src = Object.keys(S.equip).length ? S.equip : (p?.intake || {}), hs = [...S.health].sort((a, b) => b.start.localeCompare(a.start)), k = ui.ptab;
+  let h = `<h2>Profile</h2><div class="subnav">${PTABS.map(([id, l]) => `<button class="${k === id ? 'on' : ''}" data-act="ptab" data-k="${id}">${l}</button>`).join('')}</div>`;
+  if (k === 'plans') h += `<button data-act="newplan">+ New plan</button>${S.plans.map(x => `<div class="card ${x.id === S.active ? '' : 'done'}"><b>${esc(x.name)}</b> <span class="muted">${x.weeks} wks from ${x.start}</span><br><button data-act="use" data-id="${x.id}">Open</button> <button data-act="delplan" data-id="${x.id}">Delete</button></div>`).join('') || '<p class="muted">No plans yet.</p>'}`;
+  if (k === 'equip') h += `<p class="muted">Add or remove equipment any time. Only upcoming workouts that use equipment get refreshed; the rest of your plan keeps going.</p><form data-form="equip">${eqForm(src)}<button>Update equipment</button></form>`;
+  if (k === 'health') h += `<button data-act="healthform">+ Report injury / illness</button>${hs.map(e => `<div class="card ${e.end || healthEnd(e) < today() ? 'done' : ''}"><b>${KIND[e.kind]}${e.area ? ': ' + esc(e.area) : ''}</b> (${SEVL[e.sev - 1]})<br>${e.start} to ${healthEnd(e)} ${e.end ? '(resolved)' : healthEnd(e) < today() ? '(past expected date)' : '(active)'}${e.notes ? '<br>' + esc(e.notes) : ''}<br>${e.end ? '' : `<button data-act="resolve" data-id="${e.id}">I'm better</button> `}<button data-act="delhealth" data-id="${e.id}">Delete</button></div>`).join('') || '<p class="muted">Nothing recorded.</p>'}`;
+  if (k === 'me') h += `<form data-form="me"><label>First name (for greetings)</label><input type="text" name="name" value="${esc(S.settings.name)}"><label>Birthday (optional, for a small surprise)</label><input type="date" name="bday" value="${esc(S.settings.bday)}"><label>My cue: "After I ___, I will work out"</label><input type="text" name="cue" value="${esc(S.settings.cue)}" placeholder="After I pour my morning coffee, I will lace up"><p class="muted">Linking a workout to something you already do makes it far more likely to happen.</p><button>Save</button></form>`;
+  if (k === 'ai') h += `<form data-form="settings"><label>AI proxy URL (recommended: your small backend that holds the key)</label><input type="text" name="proxy" value="${esc(S.settings.proxy)}" placeholder="https://zoruns-ai.your-name.workers.dev"><label>Or Anthropic API key (personal use only; stays in this browser)</label><input type="text" name="key" value="${esc(S.settings.key)}" autocomplete="off"><button>Save</button> <button type="button" data-act="aitest">Test connection</button></form><p class="muted">Not set up yet? The repo has a step-by-step guide in AI_SETUP.md.</p><h3>Backup</h3><p class="muted">Data lives in this browser only. Clearing site data erases it, so export now and then.</p><button data-act="export">Export backup</button><label>Import backup</label><input type="file" accept=".json" data-act="import">`;
+  return h + (ui.form === 'health' ? '' : '');
 }
 
 /* ---------- Nutrition & hydration ---------- */
@@ -125,7 +130,7 @@ function stats(p) {
   st.pace = runs.filter(l => l.mins > 0).sort((a, b) => a.date.localeCompare(b.date)).map(l => ({d:l.date, v:l.mins / l.dist}));
   st.sets = ws.filter(w => w.type === 'strength').reduce((a, w) => a + (w.parts || []).reduce((b, x) => b + x.c.filter(Boolean).length, 0), 0);
   st.mat = S.logs.filter(l => l.type === 'mobility' || l.type === 'yoga').reduce((a, l) => a + (l.mins || 20), 0);
-  st.streak = 0; [...due].sort((a, b) => b.date.localeCompare(a.date)).filter(w => !(w.date === t && !w.done)).some(w => w.done ? (st.streak++, false) : true);
+  st.streak = 0; let miss = 0; [...due].sort((a, b) => b.date.localeCompare(a.date)).filter(w => !(w.date === t && !w.done)).some(w => { if (w.done) { st.streak++; return false; } if (miss < 1) { miss++; st.shield = true; return false; } return true; });
   let d = today(); if (!hasJ(d)) d = add(d, -1); st.js = 0; while (hasJ(d)) { st.js++; d = add(d, -1); }
   st.wts = S.logs.filter(l => l.weight > 0).sort((a, b) => a.date.localeCompare(b.date));
   return st;
@@ -136,7 +141,7 @@ function vProg() {
   const p = P(); if (!p) return '<h2>Progress</h2><div class="quip">Nothing to measure yet. Go sweat so we have something to brag about.</div><button data-act="newplan">Create my plan</button>';
   const gk = new Set(p.gk?.length ? p.gk : p.goals || []), st = stats(p), k = [], ch = [], seed = dayNum(today());
   const runner = gk.has('faster') || gk.has('distance');
-  k.push(kpi('Plan completion', st.rate + '%', `${st.doneN} of ${st.due.length} workouts`, st.rate), kpi('Plan streak', st.streak, st.streak ? 'workouts in a row' : 'start one today'));
+  k.push(kpi('Plan completion', st.rate + '%', `${st.doneN} of ${st.due.length} workouts`, st.rate), kpi('Plan streak', st.streak, st.streak ? (st.shield ? 'in a row, with one missed day forgiven' : 'workouts in a row') : 'start one today'));
   if (runner) { k.push(kpi('Total miles', st.miles.toFixed(1), `${(st.miles / 26.2).toFixed(1)} marathons' worth, ${Math.round(st.miles * 1609 / 400)} track laps`)); ch.push(['Weekly running miles', chart(weekly(st.runs, l => l.date, l => l.dist), 'bar', 'mi')]); }
   if (gk.has('faster')) { const best = st.pace.length ? Math.min(...st.pace.map(x => x.v)) : 0; k.push(kpi('Fastest pace', best ? fmtPace(best) + '/mi' : 'n/a', best ? `${Math.round((st.pace[0].v - best) * 60)} sec/mi faster than your first timed run` : 'log a run with time')); ch.push(['Pace (min per mile)', chart(st.pace.slice(-12).map(x => ({l:x.d.slice(5), v:+x.v.toFixed(2)})), 'line', 'min/mi')]); }
   if (gk.has('distance')) { const tg = DISTMI[p.intake?.dDist] || 0; k.push(kpi('Longest run', st.longest.toFixed(1) + ' mi', tg ? `${Math.round(st.longest / tg * 100)}% of your ${p.intake.dDist}` : '', tg ? st.longest / tg * 100 : null)); }
@@ -153,5 +158,5 @@ function vProg() {
   if (st.sets >= 50) q.push(`${st.sets} sets done. The weights are starting to recognize you.`);
   if (st.mat >= 60) q.push('Over an hour on the mat. Your hamstrings sent a thank-you card.');
   if (gk.has('loss') && st.wts.length > 1 && st.wts[st.wts.length - 1].weight < st.wts[0].weight) q.push('The scale is trending your way. It measures gravity, not worth.');
-  return `<h2>Progress</h2><div class="quip">${q.slice(0, 3).map(esc).join('<br>')}</div><div class="kpis">${k.join('')}</div>${ch.map(([t, c]) => `<h3>${t}</h3>${c}`).join('')}`;
+  return `<h2>Progress</h2><div class="quip">${q.slice(0, 3).map(esc).join('<br>')}</div><div class="kpis">${k.join('')}</div>${ch.map(([t, c]) => `<h3>${t}</h3>${c}`).join('')}${pbHtml(st)}${trophyHtml()}<button data-act="share">Share my week</button>`;
 }

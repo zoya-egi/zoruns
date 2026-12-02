@@ -27,12 +27,15 @@ Open `index.html` directly, or run `python3 -m http.server` in this folder.
 
 ## Files
 
-- `index.html`: shell and bottom nav (Current plan, Log, Progress, Nutrition, Journal, Profile)
-- `styles.css`: wireframe styles
-- `app.js`: state, calendar plan view, log, events
-- `engine.js`: exercise libraries, built-in plan generator, injury/illness/equipment adjustments, .ics export
-- `views.js`: Profile, health record, Nutrition, Journal, Progress
+- `index.html`: shell, bottom nav, pop-up sheet container
+- `styles.css`: wireframe styles (mobile-first)
+- `app.js`: state, events, drag and drop, workout completion
+- `engine.js`: exercise libraries, built-in plan generator, adjustments, pace helpers, .ics export
+- `plan.js`: calendar, workout cards, pop-up forms, history
+- `views.js`: Profile (sub-tabs), Nutrition, Journal, Progress
+- `delight.js`: holidays, personal bests, trophies, easter eggs, greetings
 - `intake.js`: intake wizard and AI coach calls
+- `worker/worker.js` and `AI_SETUP.md`: optional AI proxy and a step-by-step setup guide
 
 ## Known limits / next ideas
 

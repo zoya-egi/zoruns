@@ -23,7 +23,7 @@ const aiReady = () => !!(S.settings.key || S.settings.proxy);
 
 const STEPS = [
  {t:'Your goals', h: () => CK('goals', 'What do you want to work on? Choose all that apply.', GL) + ((A().goals || []).length > 1 ? SEL('top', 'If goals compete, which matters most?', A().goals) : '') + T('why', 'Why now? What would success look like?')},
- {t:'About you', h: () => N('age', 'Age') + SEL('sex', 'Sex', ['Female','Male','Non-binary','Prefer not to say']) + T('height', 'Height (e.g. 5\'6" or 168 cm)') + T('weight', 'Current weight (with unit)') + SEL('job', 'Daily activity outside training', ['Desk job','Mix of sitting and moving','On my feet most of the day','Physical labor']) + N('sleep', 'Typical sleep per night (hours)') + SEL('stress', 'Stress level', ['Low','Medium','High'])},
+ {t:'About you', h: () => T('uname', 'First name (optional, for greetings)') + DT('bday', 'Birthday (optional, for a small surprise)') + N('age', 'Age') + SEL('sex', 'Sex', ['Female','Male','Non-binary','Prefer not to say']) + T('height', 'Height (e.g. 5\'6" or 168 cm)') + T('weight', 'Current weight (with unit)') + SEL('job', 'Daily activity outside training', ['Desk job','Mix of sitting and moving','On my feet most of the day','Physical labor']) + N('sleep', 'Typical sleep per night (hours)') + SEL('stress', 'Stress level', ['Low','Medium','High'])},
  {t:'Goal details', h: () => {
    let h = '';
    if (g('faster')) h += '<h3>Run faster</h3>' + SEL('fDist', 'Distance you want to get faster at', DIST) + T('fNow', 'Current time or pace at that distance', 'e.g. 28:30 5K, or 9:10/mi') + T('fGoal', 'Goal time or pace') + DT('fDate', 'Target race or test date (optional)') + SEL('fLimit', 'What limits your speed, as you see it?', ['Not sure','Endurance fades late','Low top speed','Pacing','Consistency','Frequent injuries']);
@@ -77,6 +77,7 @@ async function build(btn) {
   const intake = Object.fromEntries(Object.entries(a).filter(([k, v]) => v && v.length && !/^(d\d|ai|name)$/.test(k)));
   const p = {name:a.name || 'My plan', gk, goals:gk.filter(k => ['faster', 'distance', 'strength', 'loss', 'flex'].includes(k)), weeks, start:monday(a.start || today()), days:+a.days || 4, miles:+a.miles || 0, longRun:+a.longRun || 0, eq:eqCodes(list), prefs, intake:{...intake, equipmentList:list, planWeeks:weeks}};
   S.equip = {eqLimits:a.eqLimits || '', eqOther:a.eqOther || ''}; EQG.forEach(([k]) => S.equip[k] = a[k] || []);
+  if (a.uname) S.settings.name = a.uname; if (a.bday) S.settings.bday = a.bday;
   let ai = null;
   if (aiReady() && (a.ai === undefined || a.ai.length)) { try { ai = await aiPlan(p, t => btn.textContent = t); } catch (err) { toast('AI plan failed (' + err.message + '). Used the built-in generator.'); } }
   p.workouts = ai ? ai.workouts : algoPlan(p); p.summary = ai?.summary || ''; p.weekNotes = ai?.weekNotes || {};
