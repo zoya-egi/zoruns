@@ -4,7 +4,8 @@ const STAGES = ['Regular cycle', 'Irregular cycle', 'Hormonal contraception', 'P
 const stageKey = s => ({'Regular cycle':'regular', 'Irregular cycle':'irregular', 'Hormonal contraception':'hormonal', 'Pregnant':'pregnant', 'Postpartum (under 12 months)':'postpartum', 'Recovering (pregnancy loss, surgery or a medical issue)':'recovering', 'Perimenopause':'peri', 'Menopause':'meno'}[s] || '');
 const curStage = () => stageKey(S.settings.stage);
 const hasCycleMode = () => ['regular', 'irregular'].includes(curStage());
-const isFemaleish = I => I?.sex === 'Female' || !!stageKey(I?.stage);
+const herOn = I => I?.herOpt ? /^Yes/.test(I.herOpt) : (I?.sex === 'Female' || !!stageKey(I?.stage));
+const isFemaleish = I => herOn(I);
 const WCOND = ['PCOS', 'Endometriosis', 'Heavy periods or fibroids', 'PMDD or severe PMS', 'Chronic pelvic pain', 'Diastasis recti (abdominal separation)', 'Pelvic organ prolapse', 'Gestational diabetes', 'Preeclampsia or high blood pressure in pregnancy', 'Thyroid condition'];
 const hasWC = (I, rx) => (I?.wc || []).some(x => rx.test(x));
 const noLossStage = I => { const k = stageKey(I?.stage); return k === 'pregnant' || k === 'recovering' || (k === 'postpartum' && I?.nursing === 'Yes'); };
@@ -87,7 +88,7 @@ const GUIDE = [
   ['Perimenopause and menopause', ['Strength training twice or more a week supports muscle and bone, and balance work helps prevent falls.', 'Hot flashes and poor sleep can make recovery slower: add rest days when needed and train in cooler hours.', 'Protein, calcium and vitamin D matter more; ask a clinician about bone density screening.']],
   ['Gear and comfort', ['A well-fitted, high-support sports bra makes a big difference for running and jumping.', 'Replace shoes around every 300 to 500 miles, and try women-specific or smaller-size options if fit is a problem.', 'Pick period products you trust for long sessions, and carry a spare.']]
 ];
-forms.her = (f, d) => { S.settings.stage = d.get('stage'); S.settings.wc = d.getAll('wc'); const p = P(); if (p) { p.intake = {...p.intake, stage:S.settings.stage, wc:S.settings.wc}; p.stage = stageKey(S.settings.stage); lifeStageAdjust(p); } S.settings.cycleLen = +d.get('cycleLen') || ''; S.settings.lastPeriod = d.get('lastPeriod') || ''; toast('Saved.'); };
+forms.her = (f, d) => { S.settings.herOpt = 'Yes'; S.settings.stage = d.get('stage'); S.settings.wc = d.getAll('wc'); const p = P(); if (p) { p.intake = {...p.intake, herOpt:'Yes', stage:S.settings.stage, wc:S.settings.wc}; p.stage = stageKey(S.settings.stage); lifeStageAdjust(p); } S.settings.cycleLen = +d.get('cycleLen') || ''; S.settings.lastPeriod = d.get('lastPeriod') || ''; toast('Saved.'); };
 actions.periodstart = () => { S.health.push({id:uid(), kind:'period', area:'', sev:1, start:today(), days:periodLen(), notes:''}); toast('Logged. Train by how you feel; you can report heavy symptoms to ease the plan.'); };
 function cycleInsights() {
   const by = {}; Object.keys(S.journal).forEach(d => { const e = +S.journal[d].energy, c = cycleInfo(d); if (e && c) { (by[c.phase] = by[c.phase] || []).push(e); } });
@@ -97,8 +98,14 @@ function cycleInsights() {
   return (rows.length ? `<p class="muted">Average energy (1-5) by phase from your journal:</p>${rows.map(([k, v, n]) => `<div class="row"><span>${k}</span><b>${v.toFixed(1)}</b><small>${n} days</small></div>`).join('')}` : '<p class="muted">Add energy ratings in the Journal for a few days and your personal patterns will show up here.</p>') + (top.length ? `<p class="muted">Most logged symptoms: ${top.map(([k, n]) => `${k} (${n})`).join(', ')}</p>` : '');
 }
 function vHer() {
+  const opt = S.settings.herOpt;
+  if (opt === 'No') return `<p>Women's health features are off. Turn them on to get cycle tracking, life-stage adjustments, and pelvic floor and bone health guidance.</p><button data-act="heron">Turn on women's health features</button>`;
+  const guides = () => `<h3>Guides</h3><p class="muted">General information, not medical advice. A clinician can tailor it to you.</p>${GUIDE.map(([t, b]) => `<details><summary>${t}</summary><ul>${b.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join('')}`;
+  if (opt === 'Guide') return `<p>You chose to read the guide without changing your plan.</p><button data-act="heron">Tailor my plan too</button>${guides()}`;
   const k = curStage(), c = cycleInfo(today()), np = nextPeriod(), st = periodStarts().slice(-6).reverse();
   return `<form data-form="her"><label>Where are you right now?</label><select name="stage"><option value="">Select…</option>${STAGES.map(x => `<option ${S.settings.stage === x ? 'selected' : ''}>${x}</option>`).join('')}</select><fieldset><legend>Anything we should plan around? (optional)</legend>${WCOND.map(x => `<label class="c"><input type="checkbox" name="wc" value="${esc(x)}" ${(S.settings.wc || P()?.intake?.wc || []).includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</fieldset><label>Typical cycle length (days)</label><input type="number" name="cycleLen" min="18" max="60" value="${esc(S.settings.cycleLen)}" placeholder="28"><label>First day of your last period</label><input type="date" name="lastPeriod" value="${esc(S.settings.lastPeriod)}"><button>Save</button></form>
   ${hasCycleMode() ? `<h3>Your cycle</h3>${c ? `<div class="strip"><b>Cycle day ${c.day}${c.est ? ' (estimated)' : ''}</b><small>${c.phase} phase</small><small>Typical length: ${c.len} days${np ? ` · next period around ${np.slice(5)}` : ''}</small></div><p>${PHASE_TIP[c.phase]}</p>` : '<p class="muted">Add the first day of your last period to see your phase.</p>'}<button data-act="periodstart">Period started today</button>${st.length ? `<p class="muted">Recent starts: ${st.join(', ')}</p>` : ''}${cycleInsights()}` : ''}
   <h3>Guides</h3><p class="muted">General information, not medical advice. A clinician can tailor it to you.</p>${GUIDE.map(([t, b], i) => `<details ${(k === 'pregnant' && t === 'Pregnancy') || (k === 'postpartum' && t === 'Postpartum') || ((k === 'peri' || k === 'meno') && t.startsWith('Peri')) ? 'open' : ''}><summary>${t}</summary><ul>${b.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join('')}`;
 }
+
+actions.heron = () => { S.settings.herOpt = 'Yes'; const p = P(); if (p) p.intake = {...p.intake, herOpt:'Yes'}; toast('Turned on. Add your details below.'); };

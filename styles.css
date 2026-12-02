@@ -70,3 +70,27 @@ canvas.confetti{position:fixed;inset:0;pointer-events:none;z-index:70}
 .per{color:#b00}
 
 .set .wt{flex:none;width:84px;margin:0}
+
+.card.done{opacity:1;background:#f3f3f3}
+.card.done .feel button{opacity:1}
+.feel{background:#fff;border:1px solid #888;padding:6px;margin:6px 0}
+.feel button{font-size:22px;padding:4px 10px}
+#welcome{position:fixed;inset:0;z-index:100;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;animation:wfade .5s}
+#welcome .big{font-size:84px;line-height:1;margin-bottom:8px}
+#welcome h2{font-size:30px;margin:6px 0}
+#welcome p{max-width:420px;font-size:18px}
+#welcome button{font-size:20px;padding:14px 36px;margin-top:18px;min-height:52px}
+@keyframes wfade{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+.heart{border:0;background:none;font-size:24px;padding:2px 8px;min-height:0}
+.mini{font-size:14px;padding:4px 10px;min-height:36px}
+.mday summary{font-weight:600;padding:6px 0}
+#printdoc{display:none}
+@media print{
+ body.printmode>*:not(#printdoc){display:none!important}
+ body.printmode #printdoc{display:block!important}
+ body.printmode{max-width:none;padding:0;margin:0}
+ #printdoc{font:12pt/1.4 system-ui,sans-serif;color:#000}
+ #printdoc h1{font-size:24pt;margin:0 0 4pt} #printdoc h2{font-size:15pt;margin:14pt 0 4pt;border-bottom:1.5pt solid #000;padding-bottom:2pt;break-after:avoid} #printdoc h3{font-size:12pt;margin:8pt 0 2pt;break-after:avoid}
+ #printdoc table{width:100%;border-collapse:collapse;margin:4pt 0} #printdoc td,#printdoc th{border:.5pt solid #777;padding:3pt 4pt;vertical-align:top;text-align:left;font-size:10pt}
+ #printdoc .wk{break-inside:avoid;margin-bottom:8pt} #printdoc .pg{break-before:page} #printdoc li{margin:1pt 0} #printdoc .box{border:.5pt solid #000;display:inline-block;width:8pt;height:8pt;margin-right:4pt}
+}

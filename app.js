@@ -15,11 +15,15 @@ const monday = s => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay() +
 const today = () => iso(new Date());
 const dayNum = s => Math.floor(parse(s) / 864e5);
 const pick = (a, s) => a[Math.abs(Math.floor(s)) % a.length];
-const DEF = () => ({plans:[], active:null, logs:[], health:[], settings:{}, equip:{}, hydration:{}, habits:{}, meals:{}, journal:{}, badges:{}, snap:null});
+const DEF = () => ({plans:[], active:null, logs:[], health:[], settings:{}, equip:{}, hydration:{}, habits:{}, meals:{}, journal:{}, badges:{}, snap:null, favs:[], eaten:{}});
 function load() { try { return {...DEF(), ...JSON.parse(localStorage[KEY])}; } catch { return DEF(); } }
 function save() { try { localStorage[KEY] = JSON.stringify(S); } catch (e) { toast('Could not save: ' + e.message); } }
 function toast(m) { const t = $('#toast'); if (!t) return; t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 6000); }
-let S = load(), ui = {tab:'plan', sel:today(), mon:today().slice(0, 7), view:'month', form:null, logEdit:null, ptab:'plans'};
+const UIKEY = 'zoruns.ui';
+let S = load(), ui = {tab:'plan', sel:today(), mon:today().slice(0, 7), view:'month', form:null, logEdit:null, ptab:'plans'}, restored = false;
+try { const u = JSON.parse(localStorage[UIKEY] || 'null'); if (u && u.tab) { Object.assign(ui, u); restored = true; } } catch {}
+function saveUI() { try { localStorage[UIKEY] = JSON.stringify({tab:ui.tab, sel:ui.sel, mon:ui.mon, view:ui.view, ptab:ui.ptab, nd:ui.nd, step:ui.step, ans:ui.ans}); } catch {} }
+window.addEventListener('error', e => { try { toast('Something went wrong: ' + (e.message || 'error') + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')'); } catch {} });
 const P = () => S.plans.find(p => p.id === S.active);
 const findW = id => P()?.workouts.find(w => w.id === id);
 function focusNow(p) { const t = today(); ui.sel = p ? (t < p.start ? p.start : t > add(p.start, p.weeks * 7 - 1) ? add(p.start, p.weeks * 7 - 1) : t) : t; ui.mon = ui.sel.slice(0, 7); }
@@ -38,7 +42,7 @@ const ADVICE = {
   injury:'Rest the area, avoid painful movement, and cross-train around it. See a clinician for sharp pain, swelling, numbness, or pain lasting over a week. Return gradually. Not medical advice.',
   period:'Train as you feel. With good energy, do the planned session. With cramps or fatigue, swap hard runs for easy ones, lighten strength, or do mobility. Hydrate and rest if you feel dizzy. Not medical advice.'
 };
-const healthFlag = e => `<div class="flag"><b>${KIND[e.kind]}${e.kind === 'injury' && e.area ? ': ' + esc(e.area) : ''} (${SEVL[(e.sev || 1) - 1]})</b><br>${ADVICE[e.kind]}${e.notes ? '<br><i>' + esc(e.notes) + '</i>' : ''}</div>`;
+const healthFlag = e => `<div class="flag"><b>${KIND[e.kind]}${e.kind === 'injury' && e.area ? ': ' + esc(e.area) : ''} (${SEVL[(e.sev || 1) - 1]})</b><br>${ADVICE[e.kind]}${e.notes ? '<br><i>' + esc(e.notes) + '</i>' : ''}<br><button class="mini" data-act="resolve" data-id="${e.id}">I'm better</button> <button class="mini" data-act="delhealth" data-id="${e.id}">Remove</button></div>`;
 
 /* ---------- Workout completion and linked log entries ---------- */
 function markDone(w, on, keep) {
@@ -61,14 +65,15 @@ function swapW(a, b) { const x = findW(a), y = findW(b); if (!x || !y || x === y
 /* ---------- Render ---------- */
 function syncFields() { document.querySelectorAll('select[data-act=typesel]').forEach(s => { const f = s.closest('form'); f.querySelectorAll('[data-for]').forEach(g => g.hidden = !g.dataset.for.split(',').includes(s.value)); }); }
 function render() {
+  if (ui.tab === 'new' && !ui.ans) ui.ans = {start:today(), len:12};
   const v = {plan:vPlan, log:vLog, progress:vProg, nutrition:vNut, journal:vJour, profile:vProf, new:vNew}[ui.tab];
-  $('#app').innerHTML = v(); $('#sheet').innerHTML = ui.form ? sheetHtml() : ''; document.body.classList.toggle('noscroll', !!ui.form); document.querySelectorAll('form').forEach(f => f.noValidate = true); syncFields();
+  $('#app').innerHTML = v(); $('#sheet').innerHTML = ui.form ? sheetHtml() : ''; document.body.classList.toggle('noscroll', !!ui.form); document.querySelectorAll('form').forEach(f => f.noValidate = true); syncFields(); saveUI(); if (ui.focusDay) { const el = document.getElementById('md-' + ui.focusDay); ui.focusDay = null; el?.scrollIntoView({behavior:'smooth', block:'start'}); }
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
 }
 const forms = {};
 const actions = {
   tab: b => { ui.tab = b.dataset.tab; ui.form = null; ui.logEdit = null; scrollTo(0, 0); },
-  sel: b => { ui.sel = b.dataset.date; ui.mon = ui.sel.slice(0, 7); },
+  sel: b => { ui.sel = b.dataset.date; ui.mon = ui.sel.slice(0, 7); ui.focusDay = ui.sel; },
   mon: b => { const d = parse(ui.mon + '-01'); d.setMonth(d.getMonth() + +b.dataset.d); ui.mon = iso(d).slice(0, 7); ui.sel = ui.mon === today().slice(0, 7) ? today() : ui.mon + '-01'; },
   wk: b => { ui.sel = add(ui.sel, +b.dataset.d); ui.mon = ui.sel.slice(0, 7); },
   view: b => { ui.view = b.dataset.v; }, today: () => focusNow(P()),
@@ -77,7 +82,7 @@ const actions = {
   feel: b => { const w = findW(b.dataset.id); w.feel = b.dataset.v; },
   del: b => { const p = P(); p.workouts = p.workouts.filter(w => w.id !== b.dataset.id); S.logs = S.logs.filter(l => l.wid !== b.dataset.id); },
   addform: () => { ui.form = 'add'; }, healthform: () => { ui.form = 'health'; }, cancel: () => { ui.form = null; ui.logEdit = null; },
-  logform: b => { ui.logEdit = b.dataset.id; ui.form = 'log'; }, dellog: b => { S.logs = S.logs.filter(l => l.id !== b.dataset.id); },
+  logform: b => { ui.logEdit = b.dataset.id; ui.form = 'log'; }, dellog: b => { const l = S.logs.find(x => x.id === b.dataset.id), p = P(), w = l?.wid && p?.workouts.find(x => x.id === l.wid); if (w && w.meta?.manual) p.workouts = p.workouts.filter(x => x !== w); else if (w && w.done) { markDone(w, false, true); } S.logs = S.logs.filter(x => x.id !== b.dataset.id); },
   use: b => { S.active = b.dataset.id; focusNow(P()); ui.tab = 'plan'; },
   delplan: b => { if (!confirm('Delete this plan?')) return; S.plans = S.plans.filter(p => p.id !== b.dataset.id); if (S.active === b.dataset.id) S.active = S.plans[0]?.id || null; },
   export: () => { download('zoruns-backup.json', JSON.stringify(S), 'application/json'); return true; }
@@ -90,7 +95,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset.act;
   if (a === 'typesel') syncFields();
-  if (a === 'move' && t.value) step(() => { const w = findW(t.dataset.id); /^[+-]/.test(t.value) ? moveW(w.id, add(w.date, +t.value), false) : moveW(w.id, t.value, true); });
+  if (a === 'move' && t.value) step(() => { const w = findW(t.dataset.id); /^[+-]/.test(t.value) ? moveW(w.id, add(w.date, +t.value), true) : moveW(w.id, t.value, true); });
   if (a === 'part') step(() => {
     const w = findW(t.dataset.id); w.parts[+t.dataset.p].c[+t.dataset.s] = t.checked;
     const all = w.parts.every(x => x.c.every(Boolean)), any = w.parts.some(x => x.c.some(Boolean)); if (all && !w.done) markDone(w, true, true); else if (w.done && !any) markDone(w, false, true); else if (w.done) syncLog(w);
@@ -122,7 +127,7 @@ function endDrag(e, cancel) {
   if (!drag || e.pointerId !== drag.pid) return; const d = drag; drag = null; document.body.classList.remove('dragging'); clearOver();
   if (!d.moved) return; d.ghost.remove(); if (cancel) return;
   const t = dropAt(e.clientX, e.clientY); if (!t) return;
-  step(() => { if (t.dataset.dropW) { swapW(d.id, t.dataset.dropW); toast('Swapped.'); } else { moveW(d.id, t.dataset.drop, false); toast('Moved to ' + t.dataset.drop.slice(5) + '.'); } });
+  step(() => { if (t.dataset.dropW) { swapW(d.id, t.dataset.dropW); toast('Swapped.'); } else { const n = P().workouts.filter(o => o.date === t.dataset.drop && o.id !== d.id).length; moveW(d.id, t.dataset.drop, true); toast(n ? 'Swapped days.' : 'Moved to ' + t.dataset.drop.slice(5) + '.'); } });
 }
 document.addEventListener('pointerup', e => endDrag(e, false)); document.addEventListener('pointercancel', e => endDrag(e, true));
-addEventListener('DOMContentLoaded', () => { S.plans.forEach(ensureParts); focusNow(P()); render(); afterChange(); save(); greet(); });
+addEventListener('DOMContentLoaded', () => { S.plans.forEach(ensureParts); if (!restored || !ui.sel) focusNow(P()); if (ui.tab === 'new' && !ui.ans) ui.tab = 'plan'; render(); afterChange(); save(); greet(); });

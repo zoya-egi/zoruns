@@ -26,18 +26,18 @@ function vPlan() {
       const d = add(first, i), ws = idx[d] || [], hol = holidayOn(d);
       h += `<button class="cell ${d.slice(0, 7) === ui.mon ? '' : 'out'} ${d === today() ? 'today' : ''} ${d === ui.sel ? 'sel' : ''}" data-act="sel" data-date="${d}" data-drop="${d}"><span class="d">${+d.slice(8)}${hol ? ' ' + hol.e : ''}${cycleInfo(d)?.period ? ' <span class="per">●</span>' : ''}</span><span class="tags">${ws.map(w => `<span class="chip ${w.done ? 'ok' : ''}" data-drag="${w.id}" data-drop-w="${w.id}">${CODE[w.type]}${w.done ? '✓' : ''}</span>`).join('')}</span>${healthOn(d).length ? '<i>!</i>' : ''}</button>`;
     }
-    h += `</div><details><summary>Legend</summary><p class="muted">${Object.entries(CODE).filter(([k]) => k !== 'rest').map(([k, c]) => `${c} ${TYPES[k]}`).join(', ')}, ✓ done, ! health note, ● period (estimated)</p></details>` + dayHtml(p, ui.sel);
+    h += `</div><details><summary>Legend</summary><p class="muted">${Object.entries(CODE).filter(([k]) => k !== 'rest').map(([k, c]) => `${c} ${TYPES[k]}`).join(', ')}, ✓ done, ! health note, ● period (estimated)</p></details>` + (idx[ui.sel] || ui.sel.slice(0, 7) !== ui.mon ? '' : dayHtml(p, ui.sel))
+      + `<h3>All workouts in ${label}</h3>` + (Object.keys(idx).filter(d => d.slice(0, 7) === ui.mon).sort().map(d => `<details class="mday" id="md-${d}" ${d === ui.sel ? 'open' : ''}><summary>${DAYS[(parse(d).getDay() + 6) % 7]} ${d.slice(5)}: ${idx[d].map(w => esc(w.title) + (w.done ? ' ✓' : '')).join(', ')}</summary>${dayHtml(p, d)}</details>`).join('') || '<p class="muted">Nothing planned this month.</p>');
   } else {
     const mon = monday(ui.sel);
     h += `<div class="row"><button data-act="wk" data-d="-7">◀</button><b>Week of ${mon.slice(5)}</b><button data-act="wk" data-d="7">▶</button></div>`;
     for (let i = 0; i < 7; i++) h += dayHtml(p, add(mon, i));
   }
-  return h + planNotes(p) + exportPanel();
+  return h + planNotes(p) + exportPanel() + pdfPanel();
 }
 function planNotes(p) {
   const wk = Math.floor((parse(monday(ui.sel)) - parse(p.start)) / 6048e5) + 1;
   return (p.summary ? `<details><summary>Coach overview</summary><p>${esc(p.summary)}</p></details>` : '')
-    + (p.nutrition?.length ? `<details><summary>Nutrition guidance</summary><ul>${p.nutrition.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>` : '')
     + (p.weekNotes?.[wk] ? `<p><b>Week ${wk} focus:</b> ${esc(p.weekNotes[wk])}</p>` : '');
 }
 const exportPanel = () => `<details><summary>Export to calendar</summary><label>What to export</label><select id="xs"><option value="week">The week I'm viewing</option><option value="month">The month I'm viewing</option><option value="plan">The whole plan</option></select><label>Start time (leave blank for all-day events)</label><input type="time" id="xt" value="${esc(S.settings.exportTime)}"><button data-act="ics">Download calendar file (.ics)</button><p class="muted">Google Calendar: calendar.google.com, Settings, Import and export, choose the file. Apple Calendar: open the downloaded file and pick a calendar (on iPhone, tap the file, then Add All).</p></details>`;
@@ -53,7 +53,7 @@ function dayHtml(p, date) {
 }
 function partsHtml(w) {
   const p = P(), lab = w.type === 'strength' ? 'Set' : 'Rep';
-  const inw = (x, i, s) => isWt(x.t) ? `<input class="wt" type="text" inputmode="decimal" data-act="pw" data-id="${w.id}" data-p="${i}" data-s="${s}" placeholder="lbs" value="${esc((x.w || [])[s])}">` : '';
+  const inw = (x, i, s) => isWt(x.t) ? `<input class="wt" type="text" inputmode="decimal" data-act="pw" data-id="${w.id}" data-p="${i}" data-s="${s}" placeholder="${esc(recW(p, w, x))}" value="${esc((x.w || [])[s])}">` : '';
   const inp = (x, i, s, ph) => ph ? `<input class="act" type="text" data-act="pv" data-id="${w.id}" data-p="${i}" data-s="${s}" placeholder="${esc(ph)}" value="${esc(x.v[s])}">` : '';
   const cb = (x, i, s) => `<input type="checkbox" data-act="part" data-id="${w.id}" data-p="${i}" data-s="${s}" ${x.c[s] ? 'checked' : ''}>`;
   return (w.parts || []).length ? `<div class="parts">${w.parts.map((x, i) => { const ph = partPh(p, w, x);
@@ -64,7 +64,7 @@ function wHtml(w) {
   const mon = monday(w.date), opts = DAYS.map((d, i) => `<option value="${add(mon, i)}">${d} ${add(mon, i).slice(5)}</option>`).join('');
   const feel = w.done ? `<div class="row feel"><span class="muted">How did it feel?</span>${[['😣', 'rough'], ['😐', 'ok'], ['🙂', 'good'], ['😄', 'great']].map(([e, v]) => `<button data-act="feel" data-id="${w.id}" data-v="${v}" class="${w.feel === v ? 'on' : ''}">${e}</button>`).join('')}</div>` : '';
   return `<div class="card ${w.done ? 'done' : ''}" data-drop-w="${w.id}"><div class="row"><b>${w.done ? '✓ ' : ''}${esc(w.title)}</b><span class="grip" data-drag="${w.id}" title="Drag to move">⠿</span></div><span class="muted">${tl(w.type)}</span>${w.note ? `<div class="flag">${esc(w.note)}</div>` : ''}<p>${esc(w.desc)}</p>${partsHtml(w)}${feel}
-  <div class="row"><span><button data-act="done" data-id="${w.id}">${w.done ? 'Undo' : 'Finish workout'}</button> ${!w.done && (w.parts || []).length ? `<button data-act="checkall" data-id="${w.id}">Check all</button>` : ''}</span><span>${w.type === 'yoga' ? `<button data-act="fresh" data-id="${w.id}">Fresh flow</button> ` : ''}<button data-act="del" data-id="${w.id}">Delete</button></span></div>
+  <div class="row"><span>${w.meta?.manual ? '<span class="muted">Logged manually (edit it in History)</span>' : `<button data-act="done" data-id="${w.id}">${w.done ? 'Undo' : 'Finish workout'}</button>`} ${!w.done && (w.parts || []).length ? `<button data-act="checkall" data-id="${w.id}">Check all</button>` : ''}</span><span>${w.type === 'yoga' ? `<button data-act="fresh" data-id="${w.id}">Fresh flow</button> ` : ''}<button data-act="del" data-id="${w.id}">Delete</button></span></div>
   <select data-act="move" data-id="${w.id}"><option value="">Move or swap to…</option>${opts}<option value="+7">Next week, same day</option><option value="-7">Previous week, same day</option></select></div>`;
 }
 

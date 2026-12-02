@@ -253,10 +253,24 @@ function partPh(p, w, x) {
   if (w.type === 'cross') return 'minutes or distance';
   return '';
 }
+/* Suggested starting weight (lb) for a loaded exercise: your own logged lifts first, otherwise an estimate from body weight and experience. Always start lighter and adjust. */
+const LIFT = [[/back squat|smith machine squat/i, .55, 0, 1], [/leg press/i, 1.0, 0, 1], [/hack squat/i, .6, 0, 1], [/goblet/i, .17, 1, 1], [/dumbbell romanian/i, .17, 1, 1], [/romanian deadlift/i, .55, 0, 1], [/trap bar/i, .8, 0, 1], [/leg curl/i, .27, 0, 1], [/leg extension/i, .3, 0, 1], [/dumbbell split|step-up/i, .1, 1, 1], [/bench press/i, .45, 0, 0], [/chest press/i, .38, 0, 0], [/dumbbell bench|floor press/i, .13, 1, 0], [/barbell row/i, .4, 0, 0], [/seated row/i, .38, 0, 0], [/one-arm|dumbbell row/i, .14, 1, 0], [/overhead press/i, .27, 0, 0], [/shoulder press machine/i, .24, 0, 0], [/dumbbell overhead/i, .09, 1, 0], [/lat pulldown/i, .4, 0, 0], [/rear-delt/i, .05, 1, 0]];
+const LIFTKEY = [[/squat/i, /squat/i], [/bench|chest press|floor press/i, /bench|chest press|floor press/i], [/deadlift/i, /deadlift/i], [/row/i, /row/i], [/overhead|shoulder press|ohp/i, /overhead|shoulder press/i], [/pulldown|pull-down/i, /pulldown/i]];
+function recWeight(p, w, x) {
+  const L = LIFT.find(r => r[0].test(x.t)); if (!L) return null; const I = p?.intake || {}, bw = typeof wtLb === 'function' ? wtLb(p) : 160, fe = I.sex === 'Female';
+  const em = {'New':.6, 'Under 1 year':.8, '1-3 years':1, '3+ years':1.25}[I.sExp] || .8, fr = (w.meta?.w ?? 4) / Math.max(1, p?.weeks || 12), ph = fr < .25 ? .85 : fr < .6 ? 1 + (fr - .25) * .3 : 1.12;
+  const rm = (x.t.match(/(\d+) reps/) || [])[1], rep = rm ? +rm : 10, rf = rep <= 6 ? 1.2 : rep >= 12 ? .85 : 1;
+  let base = null; const mine = String(I.sNow || '').split(/\n|;/).map(s => s.trim()).filter(Boolean);
+  if (/^(Back squat|Romanian deadlift|Bench press|Barbell row|Overhead press)/i.test(x.t)) for (const [kn, kx] of LIFTKEY) if (kn.test(x.t)) { const line = mine.find(l => kx.test(l)); if (line) { const nums = (line.match(/\d+(\.\d+)?/g) || []).map(Number), wt = nums.find(n => n >= 10), r = nums.find(n => n >= 1 && n <= 20 && n !== wt) || 8; if (wt) base = wt * (1 + r / 30) / (1 + 8 / 30) * (/dumbbell|goblet|one-arm/i.test(x.t) && !/each|per hand|dumbbell/i.test(line) ? .4 : 1) * .9; } }
+  let v = base != null ? base * ph * rf : bw * L[1] * em * (fe ? (L[3] ? .85 : .72) : 1) * ph * rf;
+  if (p?.stage === 'pregnant') v *= .85; const lim = String(I.eqLimits || '').match(/(\d+)\s*(?:lb|lbs|pound)/i); if (L[2] && lim) v = Math.min(v, +lim[1]);
+  if (v < 5) return null; v = v >= 25 ? Math.round(v / 5) * 5 : Math.round(v / 2.5) * 2.5; return {n:v, each:!!L[2]};
+}
+const recW = (p, w, x) => { const r = recWeight(p, w, x); return r ? `~${r.n} lb${r.each ? ' each' : ''}` : 'lbs'; };
 const isWt = t => !/sec|bodyweight|push-up|pike|dead bug|band|abduction|balance|bridge|superman|Y-T-W|plank|suspension|pull-up|warm-up|cool-down/i.test(t);
 function logInfo(w) {
   const p = P(), notes = []; let mins = 0;
-  (w.parts || []).forEach(x => { const dn = x.c.filter(Boolean).length; if (!dn) return; const vs = x.c.map((c, i) => c ? [x.v[i], (x.w || [])[i] ? (x.w[i] + ' lb') : ''].filter(Boolean).join(' @ ') : '').filter(Boolean); notes.push(`${x.t}: ${dn}/${x.c.length} done${vs.length ? ' (' + vs.join(' / ') + ')' : ''}`); });
+  (w.parts || []).forEach(x => { const dn = x.c.filter(Boolean).length; if (!dn) return; const vs = x.c.map((c, i) => { if (!c) return ''; const rw = isWt(x.t) ? recWeight(p, w, x) : null, wv = (x.w || [])[i] ? x.w[i] + ' lb' : rw ? rw.n + ' lb' : ''; return [x.v[i], wv].filter(Boolean).join(' @ '); }).filter(Boolean); notes.push(`${x.t}: ${dn}/${x.c.length} done${vs.length ? ' (' + vs.join(' / ') + ')' : ''}`); });
   if ((w.type === 'easy' || w.type === 'long') && w.dist) { const m = (w.parts || [])[0], pace = paceOf(m?.v?.[0]) || paceOf(m?.ph?.match(/\d{1,2}:\d{2}/)?.[0]) || recPace(p, w.type); if (pace) mins = Math.round(pace * w.dist * 10) / 10; }
   else if (w.mins) mins = w.mins;
   else if (w.type === 'cross') { const m = (w.parts?.[0]?.t || '').match(/(\d+)\s*min/); if (m) mins = +m[1]; }

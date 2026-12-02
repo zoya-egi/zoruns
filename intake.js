@@ -47,7 +47,10 @@ const STEPS = [
  {t:'Health & injuries', h: () => T('injNow', 'Current injuries or pain') + T('injPast', 'Past injuries (what, when, resolved?)') + T('aches', 'Recurring aches or problem areas') + T('medical', 'Medical conditions that affect exercise') + T('meds', 'Medications that affect exercise') + T('avoid', 'Movements you cannot or should not do') + SEL('clear', 'Doctor clearance for exercise', ['Not needed / not applicable','Yes, cleared','Not yet','Prefer not to say']) + SEL('ed', 'Any history with disordered eating the coach should be mindful of?', ['No','Yes, please keep food guidance gentle','Prefer not to say'])},
 
  {t:"Women's health", h: () => {
-   const k = stageKey(A().stage); let h = '<p class="muted">Optional. Skip anything you prefer not to share. These answers help tailor training, recovery and fueling.</p>' + SEL('stage', 'Where are you right now?', STAGES);
+   if (A().sex === 'Male') return '<p class="muted">Nothing to answer here. Tap Next.</p>';
+   const opt = A().herOpt || '', intro = "<p>Would you like your plan to take women's health into account? That covers your cycle, pregnancy or postpartum, perimenopause and menopause, pelvic floor, and bone and energy health.</p><p class=\"muted\">Completely optional. You can change this any time in Profile.</p>" + SEL('herOpt', 'Your choice', ['Yes, tailor my plan', 'Just show me the guide and keep my plan as is', 'No thanks']);
+   if (!/^Yes/.test(opt)) return intro;
+   const k = stageKey(A().stage); let h = intro + '<h3>Tell us a little</h3><p class="muted">Skip anything you prefer not to share.</p>' + SEL('stage', 'Where are you right now?', STAGES);
    if (k === 'regular' || k === 'irregular') h += N('cycleLen', 'Typical cycle length (days)', '28') + DT('lastPeriod', 'First day of your last period') + CK('pms', 'Symptoms you often get', SYMS) + SEL('cycleTips', 'Want cycle-aware training tips?', ['Yes', 'No']);
    if (k === 'hormonal') h += T('bc', 'Type of contraception (optional)');
    if (k === 'recovering') h += '<p class="muted">Take all the time you need. There is no goal or pace here that matters more than you.</p>' + SEL('ppClear', 'Has your care team cleared you to exercise?', ['Yes, cleared', 'Not yet', 'Not sure']) + T('recNotes', 'Anything we should know? (optional)');
@@ -72,7 +75,7 @@ function collect() {
   new Set([...f.elements].map(e => e.name).filter(Boolean)).forEach(n => { const first = f.elements[n]; ui.ans[n] = (first.type === 'checkbox' || first[0]?.type === 'checkbox') ? d.getAll(n) : d.get(n); });
 }
 document.addEventListener('click', e => { if (e.target.dataset.act === 'wback') { collect(); ui.step--; render(); scrollTo(0, 0); } });
-document.addEventListener('change', e => { if (ui.tab === 'new' && ((ui.step === 0 && e.target.name === 'goals') || e.target.name === 'stage')) { collect(); render(); } });
+document.addEventListener('change', e => { if (ui.tab === 'new' && ((ui.step === 0 && e.target.name === 'goals') || e.target.name === 'stage' || e.target.name === 'herOpt')) { collect(); render(); } });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'wiz') return; e.preventDefault(); collect();
   if (ui.step === 0 && !(A().goals || []).length) return toast('Pick at least one goal.');
@@ -90,7 +93,8 @@ async function build(btn) {
   const p = {name:a.name || 'My plan', gk, goals:gk.filter(k => ['faster', 'distance', 'strength', 'loss', 'flex'].includes(k)), weeks, start:monday(a.start || today()), days:+a.days || 4, miles:+a.miles || 0, longRun:+a.longRun || 0, eq:eqCodes(list), prefs, intake:{...intake, equipmentList:list, planWeeks:weeks}};
   S.equip = {eqLimits:a.eqLimits || '', eqOther:a.eqOther || ''}; EQG.forEach(([k]) => S.equip[k] = a[k] || []);
   if (a.uname) S.settings.name = a.uname; if (a.bday) S.settings.bday = a.bday;
-  S.settings.stage = a.stage || S.settings.stage || ''; if (a.cycleLen) S.settings.cycleLen = +a.cycleLen; if (a.lastPeriod) S.settings.lastPeriod = a.lastPeriod; p.stage = stageKey(a.stage); p.flags = {reds:redsFlag(a)}; S.settings.wc = a.wc || []; if (noLossStage(a)) { p.gk = p.gk.filter(k => k !== 'loss'); p.goals = p.goals.filter(k => k !== 'loss'); p.flags.noLoss = true; }
+  const her = /^Yes/.test(a.herOpt || ''); S.settings.herOpt = her ? 'Yes' : /^Just/.test(a.herOpt || '') ? 'Guide' : 'No'; p.intake.herOpt = S.settings.herOpt; if (!her) ['stage', 'wc', 'cycleLen', 'lastPeriod', 'missedPeriods', 'stressFx', 'pelvic', 'iron', 'ppClear', 'nursing'].forEach(k => delete a[k]), delete p.intake.stage, delete p.intake.wc, delete p.intake.missedPeriods, delete p.intake.stressFx, delete p.intake.pelvic, delete p.intake.ppClear, delete p.intake.nursing;
+  S.settings.stage = her ? (a.stage || '') : ''; S.settings.wc = her ? (a.wc || []) : []; if (a.cycleLen) S.settings.cycleLen = +a.cycleLen; if (a.lastPeriod) S.settings.lastPeriod = a.lastPeriod; p.stage = stageKey(a.stage); p.flags = {reds:redsFlag(a)}; S.settings.wc = a.wc || []; if (noLossStage(a)) { p.gk = p.gk.filter(k => k !== 'loss'); p.goals = p.goals.filter(k => k !== 'loss'); p.flags.noLoss = true; }
   p.workouts = algoPlan(p); lifeStageAdjust(p); p.summary = ''; p.weekNotes = {};
   p.nutrition = defaultNutrition(new Set(p.gk), (a.ed || '').startsWith('Yes') || redsFlag(a), p.stage, isFemaleish(a));
   p.id = uid(); p.created = today(); S.plans.push(p); S.active = p.id; focusNow(p); ui.tab = 'plan'; ui.ans = {}; ui.step = 0; save(); render();

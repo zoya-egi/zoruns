@@ -113,7 +113,7 @@ function afterChange() {
   if (msgs.length) celebrate(msgs.join(' '), big);
 }
 function greet() {
-  const t = today(); if (S.settings.lastGreet === t) return; S.settings.lastGreet = t;
+  const t = today(); let first = true; try { first = sessionStorage['zoruns.w'] !== '1'; sessionStorage['zoruns.w'] = '1'; } catch {} const sameDay = S.settings.lastGreet === t; S.settings.lastGreet = t; if (!first && sameDay) return;
   const p = P(), nm = S.settings.name ? ', ' + S.settings.name : '', h = holidayOn(t), dow = (parse(t).getDay() + 6) % 7, hour = new Date().getHours(), part = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'; let m;
   if (h) m = `${h.e} Happy ${h.n}${nm}! ${h.tip}`;
   else if (p) {
@@ -124,7 +124,13 @@ function greet() {
     else if (st.streak >= 3) m = `${st.streak} in a row${nm}! Streaks are fun, and rest days are part of training too.`;
     else m = pick([`Good ${part}${nm}. Today's job: show up for ten minutes. Momentum does the rest.`, `Good ${part}${nm}. You do not have to feel ready, just start.`, `Hello ${part}${nm}. Tiny actions, repeated, win.`], dayNum(t));
   } else m = `Welcome${nm}. Make a plan and we will build momentum together.`;
-  toast(m);
+  if (!first) { toast(m); return; }
+  const hr = new Date().getHours(), em = h ? h.e : hr < 5 ? '🌙' : hr < 12 ? '🌅' : hr < 18 ? '☀️' : '🌙', nmx = S.settings.name ? ', ' + S.settings.name : '';
+  const today1 = p && p.workouts.filter(w => w.date === t && w.type !== 'rest'), line = !p ? 'Ready to build your first plan?' : today1.length ? `Today: ${today1.map(w => w.title).slice(0, 2).join(' + ')}` : 'Today is a rest day. Recovery is training too.';
+  const el = document.createElement('div'); el.id = 'welcome'; el.setAttribute('role', 'dialog');
+  el.innerHTML = `<div class="big">${p ? em : '👟'}</div><h2>${p ? `Good ${hr < 12 ? 'morning' : hr < 18 ? 'afternoon' : 'evening'}${esc(nmx)}!` : 'Welcome to ZoRuns'}</h2><p>${esc(m)}</p><p class="muted">${esc(line)}</p><button id="wgo">${p ? "Let's go" : 'Build my plan'}</button><p class="muted">Your plan lives on this device. No account needed.</p>`;
+  document.body.appendChild(el);
+  $('#wgo').onclick = () => { el.remove(); if (!p) { actions.newplan(); render(); } };
 }
 let logoTaps = [];
 document.addEventListener('click', e => {

@@ -33,6 +33,7 @@ Open `index.html` directly, or run `python3 -m http.server` in this folder.
 - `engine.js`: exercise libraries, built-in plan generator, adjustments, pace helpers, .ics export
 - `plan.js`: calendar, workout cards, pop-up forms, history
 - `logform.js`: manual log entry with activity-specific questions
+- `pdf.js`: printable PDF plan (workouts, tips, nutrition guide, meal ideas)
 - `views.js`: Profile (sub-tabs), Nutrition, Journal, Progress
 - `delight.js`: holidays, personal bests, trophies, easter eggs, greetings
 - `sports.js`: pilates, lagree, barre, hiking, trail running, swimming, biking, rowing, HIIT, dance, climbing, boxing, racquet/team sports

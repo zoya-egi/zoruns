@@ -51,5 +51,11 @@ forms.log = (f, d) => {
   Object.entries(x).filter(([k]) => !skip.includes(k) && !(type === 'swim' && ['senv', 'plen'].includes(k)) && !(type === 'row' && k === 'renv')).forEach(([k, v]) => det.push(/\n/.test(v) ? `${lab[k].replace(/ \(.*\)/, '')}:\n${v}` : `${lab[k].replace(/ \(.*\)/, '')}: ${v}`));
   const un = d.get('notes') || '', auto = w ? 'Weight check-in' : (d.get('title') || (type === 'swim' ? 'Swim' : tl(type)));
   const l = {...old, id:old?.id || uid(), date:d.get('date'), type, x, un, title:w ? 'Weight check-in' : auto, dist:w ? 0 : dist, mins:w ? 0 : n('mins'), rpe:w ? 0 : n('rpe'), weight:w ? n('weight') : (old?.weight || 0), notes:(w ? [] : det).concat(un ? [un] : []).join('\n'), edited:true};
+  const p = P(), wt = old?.wid && p?.workouts.find(x => x.id === old.wid), wtype = TYPES[type] ? type : 'cross';
+  if (p) {
+    if (w) { if (wt?.meta?.manual) p.workouts = p.workouts.filter(x => x !== wt); delete l.wid; }
+    else if (wt) { if (wt.meta?.manual) Object.assign(wt, {date:l.date, type:wtype, title:l.title, dist:l.dist, mins:l.mins}); else if (wt.date !== l.date) moveW(wt.id, l.date, false); }
+    else { const nw = {id:uid(), date:l.date, type:wtype, title:l.title, desc:'Logged manually', dist:l.dist, mins:l.mins, done:true, doneAt:new Date().toISOString(), parts:[], meta:{manual:true}}; p.workouts.push(nw); l.wid = nw.id; ui.sel = l.date; ui.mon = l.date.slice(0, 7); }
+  }
   if (old) Object.assign(old, l); else S.logs.push(l); ui.form = null; ui.logEdit = null;
 };
