@@ -62,7 +62,7 @@ function swapW(a, b) { const x = findW(a), y = findW(b); if (!x || !y || x === y
 function syncFields() { document.querySelectorAll('select[data-act=typesel]').forEach(s => { const f = s.closest('form'); f.querySelectorAll('[data-for]').forEach(g => g.hidden = !g.dataset.for.split(',').includes(s.value)); }); }
 function render() {
   const v = {plan:vPlan, log:vLog, progress:vProg, nutrition:vNut, journal:vJour, profile:vProf, new:vNew}[ui.tab];
-  $('#app').innerHTML = v(); $('#sheet').innerHTML = ui.form ? sheetHtml() : ''; document.body.classList.toggle('noscroll', !!ui.form); syncFields();
+  $('#app').innerHTML = v(); $('#sheet').innerHTML = ui.form ? sheetHtml() : ''; document.body.classList.toggle('noscroll', !!ui.form); document.querySelectorAll('form').forEach(f => f.noValidate = true); syncFields();
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
 }
 const forms = {};

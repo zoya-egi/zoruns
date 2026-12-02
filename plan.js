@@ -64,7 +64,7 @@ function wHtml(w) {
   const mon = monday(w.date), opts = DAYS.map((d, i) => `<option value="${add(mon, i)}">${d} ${add(mon, i).slice(5)}</option>`).join('');
   const feel = w.done ? `<div class="row feel"><span class="muted">How did it feel?</span>${[['😣', 'rough'], ['😐', 'ok'], ['🙂', 'good'], ['😄', 'great']].map(([e, v]) => `<button data-act="feel" data-id="${w.id}" data-v="${v}" class="${w.feel === v ? 'on' : ''}">${e}</button>`).join('')}</div>` : '';
   return `<div class="card ${w.done ? 'done' : ''}" data-drop-w="${w.id}"><div class="row"><b>${w.done ? '✓ ' : ''}${esc(w.title)}</b><span class="grip" data-drag="${w.id}" title="Drag to move">⠿</span></div><span class="muted">${tl(w.type)}</span>${w.note ? `<div class="flag">${esc(w.note)}</div>` : ''}<p>${esc(w.desc)}</p>${partsHtml(w)}${feel}
-  <div class="row"><button data-act="done" data-id="${w.id}">${w.done ? 'Undo' : 'Finish workout'}</button>${!w.done && (w.parts || []).length ? `<button data-act="checkall" data-id="${w.id}">Check all</button>` : ''}${w.type === 'yoga' ? `<button data-act="fresh" data-id="${w.id}">Fresh flow</button>` : ''}<button data-act="del" data-id="${w.id}">Delete</button></div>
+  <div class="row"><span><button data-act="done" data-id="${w.id}">${w.done ? 'Undo' : 'Finish workout'}</button> ${!w.done && (w.parts || []).length ? `<button data-act="checkall" data-id="${w.id}">Check all</button>` : ''}</span><span>${w.type === 'yoga' ? `<button data-act="fresh" data-id="${w.id}">Fresh flow</button> ` : ''}<button data-act="del" data-id="${w.id}">Delete</button></span></div>
   <select data-act="move" data-id="${w.id}"><option value="">Move or swap to…</option>${opts}<option value="+7">Next week, same day</option><option value="-7">Previous week, same day</option></select></div>`;
 }
 
@@ -73,19 +73,20 @@ function sheetHtml() {
   const body = ui.form === 'add' ? addForm() : ui.form === 'health' ? healthForm() : ui.form === 'log' ? logForm(ui.logEdit === 'new' ? {date:today(), type:'easy'} : S.logs.find(l => l.id === ui.logEdit) || {date:today(), type:'easy'}) : '';
   return `<div class="bg" data-act="cancel"></div><div class="sheet" role="dialog"><div class="row"><span class="grab"></span><button data-act="cancel" class="x">Close</button></div>${body}</div>`;
 }
-const addForm = () => `<form data-form="add"><h3>Add a workout</h3><label>Type</label><select name="type" data-act="typesel">${Object.keys(TYPES).map(k => `<option value="${k}">${TYPES[k]}</option>`).join('')}</select><label>Date</label><input type="date" name="date" value="${ui.sel}"><label>Title (optional)</label><input type="text" name="title" placeholder="e.g. Morning shakeout">
-<div data-for="easy,quality,long,trail"><label>Distance (miles)</label><input type="number" step="0.1" name="dist"><label>Target pace (optional, min/mi)</label><input type="text" name="pace" placeholder="9:30"></div>
+const addForm = () => `<form data-form="add"><h3>Add a workout</h3><label>Type</label><select name="type" data-act="typesel">${typeOpts('')}</select><label>Date</label><input type="date" name="date" value="${ui.sel}"><label>Title (optional)</label><input type="text" name="title" placeholder="e.g. Morning shakeout">
+<div data-for="run"><label>What kind of run?</label><select name="rkind">${Object.keys(RKIND).map(k => `<option>${k}</option>`).join('')}</select><label>Distance (miles)</label><input type="number" step="0.1" name="dist"><label>Target pace (optional, min/mi)</label><input type="text" name="pace" placeholder="9:30"></div>
 <div data-for="strength"><label>Exercises, one per line (end with " x3" for 3 sets). Leave blank to auto-fill.</label><textarea name="ex" rows="5" placeholder="Goblet squat, 10 reps x3&#10;Push-ups, 12 reps x3"></textarea></div>
 <div data-for="mobility"><label>Focus area</label><select name="area">${Object.keys(AREAMAP).map(a => `<option>${a}</option>`).join('')}</select></div>
 <div data-for="yoga"><label>Style</label><select name="ystyle">${YSTY.map(x => `<option>${x[0]}</option>`).join('')}</select><label>Length</label><select name="ylen"><option>10-15 min</option><option selected>20-30 min</option><option>45-60 min</option><option>60+ min</option></select></div>
 <div data-for="cross"><label>Activity</label><input type="text" name="act" placeholder="Bike, swim, hike…"><label>Minutes</label><input type="number" name="mins" value="30"></div>
 <div data-for="${Object.keys(SDEF).join(',')}"><label>Duration (minutes, optional)</label><input type="number" name="mins2" placeholder="Leave blank for a typical length"></div>
+<div data-for="swim"><label>Where?</label><select name="senv"><option>Pool</option><option>Open water</option></select><label>Distance (optional)</label><input type="number" step="any" name="sdist"><select name="sunit"><option>yards</option><option>meters</option><option>miles</option></select></div>
 <div data-for="hike,bike,walk"><label>Distance (miles, optional)</label><input type="number" step="0.1" name="dist2"></div>
 <div data-for="racquet,team,sport"><label>Which sport or activity?</label><input type="text" name="act2" placeholder="Soccer, tennis, rock climbing…"></div>
 <label>Notes (optional)</label><textarea name="desc" rows="2"></textarea><button>Add workout</button></form>`;
 forms.add = (f, d) => {
-  const p = P(), type = d.get('type'), date = d.get('date'), I = p.intake || {}; let title = d.get('title'), desc = d.get('desc') || '', dist = 0, parts = [], mins = 0;
-  if (SDEF[type]) { const sb = sportBuild(type, +d.get('mins2') || 0, d.get('act2')); title = title || sb.title; desc = desc || sb.desc; parts = sb.parts; mins = sb.mins; dist = +d.get('dist2') || +d.get('dist') || 0; }
+  const p = P(), type = d.get('type') === 'run' ? RKIND[d.get('rkind')] : d.get('type'), date = d.get('date'), I = p.intake || {}; let title = d.get('title'), desc = d.get('desc') || '', dist = 0, parts = [], mins = 0;
+  if (SDEF[type]) { const sb = sportBuild(type, +d.get('mins2') || 0, d.get('act2')); title = title || sb.title; desc = desc || sb.desc; parts = sb.parts; if (type === 'swim') { const sd = +d.get('sdist') || 0, u = d.get('sunit'); desc = `${d.get('senv')} swim${sd ? ', ' + sd + ' ' + u : ''}. ` + desc; dist = sd ? +(sd / ({yards:1760, meters:1609.34, miles:1}[u] || 1)).toFixed(2) : 0; } mins = sb.mins; dist = type === 'swim' ? dist : (+d.get('dist2') || +d.get('dist') || 0); }
   else if (RUN.includes(type)) { dist = +d.get('dist') || 0; const pace = d.get('pace'); title = title || `${tl(type)}${dist ? ' ' + dist + ' mi' : ''}`; parts = [{t:`${type === 'easy' ? 'Easy run' : 'Run'}${dist ? ', ' + dist + ' mi' : ''}`, ph:pace ? `pace, ${pace}/mi` : 'pace (min/mi)'}]; }
   else if (type === 'strength') {
     parts = d.get('ex').split('\n').map(s => s.trim()).filter(Boolean).map(s => { const m = s.match(/^(.*?)\s+[x×]\s*(\d{1,2})$/i); return m ? {t:m[1], n:+m[2]} : {t:s}; });
@@ -102,15 +103,3 @@ function vLog() {
   const logs = [...S.logs].sort((a, b) => b.date.localeCompare(a.date));
   return `<h2>History</h2><button data-act="logform" data-id="new">+ Manual entry</button><p class="muted">Finished workouts land here automatically. Tap Edit to adjust time, effort or notes. You can also log a weight check-in.</p>` + (logs.map(l => `<div class="card"><b>${l.date}</b> ${l.type === 'weight' ? 'Weight check-in: ' + l.weight : esc(l.title || tl(l.type)) + ` <span class="muted">(${tl(l.type)})</span>`}<br>${l.type === 'weight' ? '' : [l.dist ? l.dist + ' mi' : '', l.mins ? l.mins + ' min' : '', l.rpe ? 'effort ' + l.rpe + '/10' : '', l.weight ? 'weight ' + l.weight : ''].filter(Boolean).join(' · ')}${l.notes ? '<br>' + esc(l.notes).replace(/\n/g, '<br>') : ''}${l.auto && !l.mins && RUN.includes(l.type) ? '<br><span class="muted">Add a pace in the workout for stats</span>' : ''}<br><button data-act="logform" data-id="${l.id}">Edit</button> <button data-act="dellog" data-id="${l.id}">Delete</button></div>`).join('') || '<p class="muted">Nothing logged yet.</p>');
 }
-const LT = () => Object.keys(TYPES).filter(k => k !== 'rest').concat('other').join(',');
-const logForm = l => `<form data-form="log"><h3>${l.id ? 'Edit entry' : 'Manual entry'}</h3><input type="hidden" name="id" value="${esc(l.id)}"><label>What are you logging?</label><select name="type" data-act="typesel">${Object.keys(TYPES).filter(k => k !== 'rest').map(k => `<option value="${k}" ${k === l.type ? 'selected' : ''}>${TYPES[k]}</option>`).join('')}<option value="other" ${l.type === 'other' ? 'selected' : ''}>Other activity</option><option value="weight" ${l.type === 'weight' ? 'selected' : ''}>Weight check-in</option></select><label>Date</label><input type="date" name="date" value="${esc(l.date)}">
-<div data-for="${LT()}"><label>Title</label><input type="text" name="title" value="${esc(l.title)}"></div>
-<div data-for="easy,quality,long,trail,hike,bike,walk,row"><label>Distance (mi)</label><input type="number" step="0.01" name="dist" value="${l.dist || ''}"></div>
-<div data-for="${LT()}"><label>Duration (min)</label><input type="number" step="0.1" name="mins" value="${l.mins || ''}"><label>Effort (1-10)</label><input type="number" min="1" max="10" name="rpe" value="${l.rpe || ''}"></div>
-<div data-for="weight"><label>Weight</label><input type="number" step="0.1" name="weight" value="${l.weight || ''}"></div>
-<label>Notes</label><textarea name="notes" rows="3">${esc(l.notes)}</textarea><button>Save</button></form>`;
-forms.log = (f, d) => {
-  const n = k => +d.get(k) || 0, type = d.get('type'), old = S.logs.find(l => l.id === d.get('id')), w = type === 'weight';
-  const l = {...old, id:old?.id || uid(), date:d.get('date'), type, title:w ? 'Weight check-in' : d.get('title'), dist:w ? 0 : n('dist'), mins:w ? 0 : n('mins'), rpe:w ? 0 : n('rpe'), weight:w ? n('weight') : (old?.weight || 0), notes:d.get('notes'), edited:true};
-  if (old) Object.assign(old, l); else S.logs.push(l); ui.form = null; ui.logEdit = null;
-};

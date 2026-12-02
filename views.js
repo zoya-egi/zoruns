@@ -104,10 +104,11 @@ function vJour() {
   return `<h2>Journal</h2><p class="muted">About 5 minutes. New prompts every day. Short answers are perfect.</p><div class="row"><label class="c">Mood (1-5) <select data-act="jm" data-k="mood">${sc('mood', e.mood)}</select></label><label class="c">Energy (1-5) <select data-act="jm" data-k="energy">${sc('energy', e.energy)}</select></label></div>
   ${typeof hasCycleMode === 'function' && hasCycleMode() ? `<details><summary>Body check-in (optional)</summary>${SYMS.map(x => `<label class="c"><input type="checkbox" data-act="jsym" data-s="${x}" ${(e.sym || []).includes(x) ? 'checked' : ''}> ${x}</label>`).join('')}</details>` : ''}
   ${q.map((t, i) => `<label>${esc(t)}</label><textarea rows="3" data-act="jr" data-i="${i}">${esc(e.a[i])}</textarea>`).join('')}
-  <button data-act="jshuf">Shuffle prompts</button>
+  <div class="row"><button data-act="jsave">Save entry</button>${(e.a || []).some(x => x && x.trim()) ? '<span class="muted">Saved on this device ✓</span>' : '<button data-act="jshuf">Shuffle prompts</button>'}</div><p class="muted">Your words save as you type. Tomorrow brings a fresh set of prompts, and today's entry moves to Past entries.</p>
   <h3>Past entries</h3>${past.map(x => `<details><summary>${x}${S.journal[x].mood ? ' (mood ' + S.journal[x].mood + ')' : ''}</summary>${(S.journal[x].a || []).map((a, i) => a ? `<p><i>${esc(S.journal[x].q?.[i] || '')}</i><br>${esc(a)}</p>` : '').join('')}</details>`).join('') || '<p class="muted">Your first entry will show up here.</p>'}`;
 }
 actions.jshuf = () => { jEntry(today()).shuf++; };
+actions.jsave = () => { const j = jEntry(today()); j.q = jPrompts(today(), j.shuf || 0); if (!(j.a || []).some(x => x && x.trim()) && !j.mood && !j.energy) { toast('Write a line or two first, even one sentence counts.'); return true; } toast('Saved. See you tomorrow for new prompts.'); };
 document.addEventListener('input', e => { const t = e.target; if (t.dataset.act === 'jr') { const j = jEntry(today()); j.a[+t.dataset.i] = t.value; j.q = jPrompts(today(), j.shuf || 0); save(); } });
 document.addEventListener('change', e => { const t = e.target; if (t.dataset.act === 'jsym') { const j = jEntry(today()); j.sym = j.sym || []; const i = j.sym.indexOf(t.dataset.s); if (t.checked && i < 0) j.sym.push(t.dataset.s); if (!t.checked && i >= 0) j.sym.splice(i, 1); save(); } if (t.dataset.act === 'jm') { jEntry(today())[t.dataset.k] = t.value; save(); } });
 
