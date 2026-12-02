@@ -2,11 +2,10 @@
 /* Views: Profile (equipment, health record, plans, settings), Nutrition, Journal, Progress. */
 
 /* ---------- Health ---------- */
-const healthForm = () => `<form data-form="health"><h3>Report injury / illness</h3><label>What happened?</label><select name="kind" data-act="typesel"><option value="injury">Injury or pain</option><option value="illness">Illness</option><option value="period">Period / cycle</option></select><div data-for="injury"><label>Where does it hurt?</label><select name="area">${AREAS.map(a => `<option>${a}</option>`).join('')}</select></div><label>Severity</label><select name="sev"><option value="1">Mild</option><option value="2">Moderate</option><option value="3">Severe</option></select><label>Started</label><input type="date" name="start" value="${today()}"><label>Expected days to recover (blank = coach decides)</label><input type="number" min="1" name="days"><label>Notes (symptoms, what aggravates it)</label><textarea name="notes"></textarea><label class="c"><input type="checkbox" name="adj" checked> Adjust my upcoming workouts</label><br><button>Save and adjust plan</button></form>`;
+const healthForm = () => `<form data-form="health"><h3>Report injury / illness</h3><label>What happened?</label><select name="kind" data-act="typesel"><option value="injury">Injury or pain</option><option value="illness">Illness</option><option value="period">Period / cycle</option></select><p class="muted" data-for="period">Mild symptoms: train as planned. Moderate or severe: the plan eases. Listen to your body.</p><div data-for="injury"><label>Where does it hurt?</label><select name="area">${AREAS.map(a => `<option>${a}</option>`).join('')}</select></div><label>Severity</label><select name="sev"><option value="1">Mild</option><option value="2">Moderate</option><option value="3">Severe</option></select><label>Started</label><input type="date" name="start" value="${today()}"><label>Expected days to recover (blank = coach decides)</label><input type="number" min="1" name="days"><label>Notes (symptoms, what aggravates it)</label><textarea name="notes"></textarea><label class="c"><input type="checkbox" name="adj" checked> Adjust my upcoming workouts</label><br><button>Save and adjust plan</button></form>`;
 async function applyHealth(e) {
   const p = P(); if (!p) return 0;
   const from = e.start > today() ? e.start : today(), targets = p.workouts.filter(w => !w.done && w.type !== 'rest' && w.date >= from && w.date <= add(healthEnd(e), 7)).slice(0, 40);
-  if (aiReady() && targets.length) { try { return await aiAdjust(p, {reason:'health change', kind:e.kind, area:e.area, severity:SEVL[e.sev - 1], start:e.start, expectedDays:e.days, notes:e.notes, today:today()}, targets, e.id); } catch (err) { toast('AI adjustment failed (' + err.message + '). Used built-in rules.'); } }
   return ruleAdjust(p, e);
 }
 forms.health = async (f, d) => {
@@ -20,7 +19,6 @@ Object.assign(actions, {
   delhealth: b => { const p = P(); if (p) restoreEntry(p, S.health.find(x => x.id === b.dataset.id), today()); S.health = S.health.filter(x => x.id !== b.dataset.id); },
   fresh: async b => {
     const p = P(), w = findW(b.dataset.id); toast('Writing a fresh flow…');
-    if (aiReady()) { try { await aiAdjust(p, {reason:'Write a brand-new, creative, self-guided yoga flow for this session. Do not repeat earlier flows. Use the date, season and plan phase.'}, [w], null); return; } catch (err) { toast('AI unavailable (' + err.message + '). Used a built-in flow.'); } }
     const m = w.meta = w.meta || {}; m.yi = (m.yi || 0) + 1; permW(w, yogaSession(p, m.yi, m.w || 0, w.date, m.deload));
   }
 });
@@ -38,11 +36,10 @@ forms.equip = async (f, d) => {
   toast('Updating upcoming workouts…'); const n = await adjustEquipment(p, added, removed);
   toast(`Equipment updated. ${n} upcoming workout${n === 1 ? '' : 's'} refreshed; the rest of your plan is unchanged.`);
 };
-const PTABS = [['plans', 'Plans'], ['equip', 'Equipment'], ['health', 'Health'], ['me', 'You'], ['ai', 'AI & data']];
+const PTABS = [['plans', 'Plans'], ['equip', 'Equipment'], ['health', 'Health'], ['her', 'Her health'], ['me', 'You'], ['ai', 'Backup']];
 forms.me = (f, d) => { S.settings.name = d.get('name').trim(); S.settings.bday = d.get('bday'); S.settings.cue = d.get('cue').trim(); toast('Saved. Nice to meet you' + (S.settings.name ? ', ' + S.settings.name : '') + '.'); };
 Object.assign(actions, {
-  ptab: b => { ui.ptab = b.dataset.k; },
-  aitest: async () => { if (!aiReady()) { toast('Add a proxy URL or API key first.'); return true; } toast('Testing…'); try { await callAI({model:'claude-sonnet-5-5', max_tokens:50, system:'Reply with only the JSON {"ok":true}', messages:[{role:'user', content:'ping'}]}); toast('Connected. AI coaching is ready.'); } catch (err) { toast('Could not connect: ' + err.message); } return true; }
+  ptab: b => { ui.ptab = b.dataset.k; if (b.dataset.go) ui.tab = b.dataset.go; },
 });
 function vProf() {
   const p = P(), src = Object.keys(S.equip).length ? S.equip : (p?.intake || {}), hs = [...S.health].sort((a, b) => b.start.localeCompare(a.start)), k = ui.ptab;
@@ -50,8 +47,9 @@ function vProf() {
   if (k === 'plans') h += `<button data-act="newplan">+ New plan</button>${S.plans.map(x => `<div class="card ${x.id === S.active ? '' : 'done'}"><b>${esc(x.name)}</b> <span class="muted">${x.weeks} wks from ${x.start}</span><br><button data-act="use" data-id="${x.id}">Open</button> <button data-act="delplan" data-id="${x.id}">Delete</button></div>`).join('') || '<p class="muted">No plans yet.</p>'}`;
   if (k === 'equip') h += `<p class="muted">Add or remove equipment any time. Only upcoming workouts that use equipment get refreshed; the rest of your plan keeps going.</p><form data-form="equip">${eqForm(src)}<button>Update equipment</button></form>`;
   if (k === 'health') h += `<button data-act="healthform">+ Report injury / illness</button>${hs.map(e => `<div class="card ${e.end || healthEnd(e) < today() ? 'done' : ''}"><b>${KIND[e.kind]}${e.area ? ': ' + esc(e.area) : ''}</b> (${SEVL[e.sev - 1]})<br>${e.start} to ${healthEnd(e)} ${e.end ? '(resolved)' : healthEnd(e) < today() ? '(past expected date)' : '(active)'}${e.notes ? '<br>' + esc(e.notes) : ''}<br>${e.end ? '' : `<button data-act="resolve" data-id="${e.id}">I'm better</button> `}<button data-act="delhealth" data-id="${e.id}">Delete</button></div>`).join('') || '<p class="muted">Nothing recorded.</p>'}`;
+  if (k === 'her') h += vHer();
   if (k === 'me') h += `<form data-form="me"><label>First name (for greetings)</label><input type="text" name="name" value="${esc(S.settings.name)}"><label>Birthday (optional, for a small surprise)</label><input type="date" name="bday" value="${esc(S.settings.bday)}"><label>My cue: "After I ___, I will work out"</label><input type="text" name="cue" value="${esc(S.settings.cue)}" placeholder="After I pour my morning coffee, I will lace up"><p class="muted">Linking a workout to something you already do makes it far more likely to happen.</p><button>Save</button></form>`;
-  if (k === 'ai') h += `<form data-form="settings"><label>AI proxy URL (recommended: your small backend that holds the key)</label><input type="text" name="proxy" value="${esc(S.settings.proxy)}" placeholder="https://zoruns-ai.your-name.workers.dev"><label>Or Anthropic API key (personal use only; stays in this browser)</label><input type="text" name="key" value="${esc(S.settings.key)}" autocomplete="off"><button>Save</button> <button type="button" data-act="aitest">Test connection</button></form><p class="muted">Not set up yet? The repo has a step-by-step guide in AI_SETUP.md.</p><h3>Backup</h3><p class="muted">Data lives in this browser only. Clearing site data erases it, so export now and then.</p><button data-act="export">Export backup</button><label>Import backup</label><input type="file" accept=".json" data-act="import">`;
+  if (k === 'ai') h += `<h3>Backup</h3><p class="muted">Data lives in this browser only. Clearing site data erases it, so export now and then.</p><button data-act="export">Export backup</button><label>Import backup</label><input type="file" accept=".json" data-act="import">`;
   return h + (ui.form === 'health' ? '' : '');
 }
 
@@ -59,6 +57,7 @@ function vProf() {
 const wtLb = p => { const t = String(p?.intake?.weight || ''), m = t.match(/[\d.]+/); if (!m) return 160; return +m[0] * (/kg/i.test(t) ? 2.2046 : 1); };
 function hydTarget(date) {
   const p = P(), ws = p ? p.workouts.filter(w => w.date === date && w.type !== 'rest') : []; let t = clamp(Math.round(wtLb(p) * .5 / 8) * 8, 64, 120);
+  if (p?.stage === 'pregnant') t += 16; else if (p?.stage === 'postpartum' && p.intake?.nursing === 'Yes') t += 24;
   if (ws.length) t += 16; if (ws.some(w => w.type === 'long' || (w.dist || 0) >= 8)) t += 16; if (S.health.some(e => e.kind === 'illness' && date >= e.start && date <= healthEnd(e))) t += 16; return t;
 }
 const HAB = {'More whole foods':'Eat mostly whole foods today', 'More protein':'Protein at every meal', 'More vegetables':'Vegetables at 2+ meals', 'Less sugar':'Skip added sugar', 'Less processed food':'Cook or assemble real food', 'Less alcohol':'Alcohol-free day', 'Hydration':'Hit the water target', 'Fueling for training':'Fuel before and after training', 'Meal prep':"Prep tomorrow's food", 'Portions':'Eat mindfully, plated portions'};
@@ -68,7 +67,7 @@ function fuel(w, gentle) {
   return {quality:'Light carb snack 1-2 h before (banana, toast). Hydrate. After: protein plus carbs.', easy:'No special fuel needed; sip water. A small snack helps if you run early.', strength:'Balanced meal 2-3 h before; 20-30 g protein within 2 h after.', yoga:'Keep it light 1-2 h before and stay hydrated.', mobility:'Keep it light 1-2 h before and stay hydrated.', cross:'Water, and a small snack if it runs over 60 min.'}[w.type] || 'Regular meals and plenty of fluids.';
 }
 function vNut() {
-  const p = P(), d = ui.nd || today(), tg = hydTarget(d), cur = S.hydration[d] || 0, gentle = (p?.intake?.ed || '').startsWith('Yes');
+  const p = P(), d = ui.nd || today(), tg = hydTarget(d), cur = S.hydration[d] || 0, gentle = (p?.intake?.ed || '').startsWith('Yes') || (p?.flags?.reds), cyc = typeof hasCycleMode === 'function' && hasCycleMode() ? cycleInfo(d) : null;
   const hab = (p?.intake?.eFocus || []).map(k => [k, HAB[k]]).filter(x => x[1]); const habits = hab.length ? hab : [['a', 'Eat a protein and a vegetable at most meals'], ['b', 'Drink water with every meal'], ['c', 'One less processed snack']];
   const pts = [6, 5, 4, 3, 2, 1, 0].map(i => ({l:add(d, -i).slice(5), v:S.hydration[add(d, -i)] || 0})), ws = p ? p.workouts.filter(w => w.date === d && w.type !== 'rest') : [];
   return `<h2>Nutrition &amp; hydration</h2><div class="row"><button data-act="nd" data-d="-1">◀</button><b>${d === today() ? 'Today' : d}</b><button data-act="nd" data-d="1">▶</button></div>
@@ -77,7 +76,8 @@ function vNut() {
   <h3>Fuel for today's training</h3>${ws.map(w => `<div class="card"><b>${esc(w.title)}</b><br>${fuel(w, gentle)}</div>`).join('') || '<p class="muted">No workout planned: regular meals, steady fluids.</p>'}
   <h3>Daily habits</h3>${habits.map(([k, t]) => `<label class="c"><input type="checkbox" data-act="habit" data-id="${esc(k)}" ${S.habits[d]?.[k] ? 'checked' : ''}> ${esc(t)}</label><br>`).join('')}
   <h3>What I ate (optional)</h3><textarea data-act="meal" rows="3">${esc(S.meals[d])}</textarea>
-  <h3>Coach guidance</h3><ul>${(p?.nutrition?.length ? p.nutrition : defaultNutrition(new Set(p?.gk || []), gentle)).map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+  ${p ? mealHtml(p, d) : ''}
+  <h3>Coach guidance</h3><ul>${(p?.nutrition?.length ? p.nutrition : defaultNutrition(new Set(p?.gk || []), gentle, p?.stage, isFemaleish(p?.intake || {}))).map(n => `<li>${esc(n)}</li>`).join('')}</ul>${cyc ? `<p class="muted">Cycle note (${cyc.phase} phase): ${cyc.phase === 'luteal' ? 'appetite and cravings can rise; extra carbs, protein and fluids are normal.' : cyc.phase === 'menstrual' ? 'include iron-rich foods and stay hydrated.' : 'fuel as usual and keep fluids steady.'}</p>` : ''}`;
 }
 Object.assign(actions, {
   nd: b => { ui.nd = add(ui.nd || today(), +b.dataset.d); },
@@ -102,13 +102,14 @@ function vJour() {
   const d = today(), e = S.journal[d] || {mood:'', energy:'', a:['', '', ''], shuf:0}, q = jPrompts(d, e.shuf || 0), sc = (k, v) => ['', 1, 2, 3, 4, 5].map(x => `<option ${String(v) === String(x) ? 'selected' : ''}>${x}</option>`).join('');
   const past = Object.keys(S.journal).filter(x => x !== d && hasJ(x)).sort().reverse().slice(0, 14);
   return `<h2>Journal</h2><p class="muted">About 5 minutes. New prompts every day. Short answers are perfect.</p><div class="row"><label class="c">Mood (1-5) <select data-act="jm" data-k="mood">${sc('mood', e.mood)}</select></label><label class="c">Energy (1-5) <select data-act="jm" data-k="energy">${sc('energy', e.energy)}</select></label></div>
+  ${typeof hasCycleMode === 'function' && hasCycleMode() ? `<details><summary>Body check-in (optional)</summary>${SYMS.map(x => `<label class="c"><input type="checkbox" data-act="jsym" data-s="${x}" ${(e.sym || []).includes(x) ? 'checked' : ''}> ${x}</label>`).join('')}</details>` : ''}
   ${q.map((t, i) => `<label>${esc(t)}</label><textarea rows="3" data-act="jr" data-i="${i}">${esc(e.a[i])}</textarea>`).join('')}
   <button data-act="jshuf">Shuffle prompts</button>
   <h3>Past entries</h3>${past.map(x => `<details><summary>${x}${S.journal[x].mood ? ' (mood ' + S.journal[x].mood + ')' : ''}</summary>${(S.journal[x].a || []).map((a, i) => a ? `<p><i>${esc(S.journal[x].q?.[i] || '')}</i><br>${esc(a)}</p>` : '').join('')}</details>`).join('') || '<p class="muted">Your first entry will show up here.</p>'}`;
 }
 actions.jshuf = () => { jEntry(today()).shuf++; };
 document.addEventListener('input', e => { const t = e.target; if (t.dataset.act === 'jr') { const j = jEntry(today()); j.a[+t.dataset.i] = t.value; j.q = jPrompts(today(), j.shuf || 0); save(); } });
-document.addEventListener('change', e => { const t = e.target; if (t.dataset.act === 'jm') { jEntry(today())[t.dataset.k] = t.value; save(); } });
+document.addEventListener('change', e => { const t = e.target; if (t.dataset.act === 'jsym') { const j = jEntry(today()); j.sym = j.sym || []; const i = j.sym.indexOf(t.dataset.s); if (t.checked && i < 0) j.sym.push(t.dataset.s); if (!t.checked && i >= 0) j.sym.splice(i, 1); save(); } if (t.dataset.act === 'jm') { jEntry(today())[t.dataset.k] = t.value; save(); } });
 
 /* ---------- Progress ---------- */
 function chart(pts, kind, unit) {

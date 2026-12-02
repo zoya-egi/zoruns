@@ -65,3 +65,8 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .tr{border:1px dashed #999;padding:6px;text-align:center;opacity:.6}.tr.on{opacity:1;border:2px solid #000}.tr span{font-size:26px;display:block}.tr small{display:block;color:#555}
 canvas.confetti{position:fixed;inset:0;pointer-events:none;z-index:70}
 [hidden]{display:none!important}
+
+.row{flex-wrap:wrap}
+.per{color:#b00}
+
+.set .wt{flex:none;width:84px;margin:0}

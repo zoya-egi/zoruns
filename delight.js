@@ -42,7 +42,7 @@ function confetti() {
   (function tick() { x.clearRect(0, 0, c.width, c.height); ps.forEach(p => { p.x += p.vx; p.y += p.vy; p.r += .2; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = `hsl(${p.h},80%,55%)`; x.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * .6); x.restore(); }); if (++f < 150) requestAnimationFrame(tick); else c.remove(); })();
 }
 const celebrate = (m, big) => { toast(m); if (big) confetti(); };
-const PRAISE = [n => `Nice work. That is vote #${n} for being someone who shows up.`, n => 'Done. Your future self just sent a thank-you note.', n => `Workout #${n} in the books. Momentum is real.`, n => 'The hardest part was starting, and you already did that.', n => `#${n}. You are building the kind of person who just does it.`, n => 'Look at that. Past you made a promise and present you kept it.'];
+const PRAISE = [n => `Nice work. That is workout #${n} you've completed. Every one makes showing up easier.`, n => 'Done. Your future self just sent a thank-you note.', n => `Workout #${n} in the books. Momentum is real.`, n => 'The hardest part was starting, and you already did that.', n => `#${n}. You are building the kind of person who just does it.`, n => 'Look at that. Past you made a promise and present you kept it.'];
 const FACTS = ['Fun fact: your muscles get stronger during recovery, not during the workout.', 'Fun fact: a short walk after a meal can help steady blood sugar.', 'Fun fact: regular exercise tends to improve sleep within a few weeks.', 'Fun fact: some studies suggest smiling during hard efforts makes them feel easier.', 'Fun fact: variety keeps your body adapting and your brain interested.'];
 function praise(n) { const nm = S.settings.name ? S.settings.name + ', ' : '', h = holidayOn(today()); let m = pick(PRAISE, Math.floor(Math.random() * 99))(n); if (nm) m = nm + m.charAt(0).toLowerCase() + m.slice(1); if (h) m += ` ${h.e} Happy ${h.n}!`; if (Math.random() < .3) m += ' ' + pick(FACTS, Math.floor(Math.random() * 99)); return m; }
 
@@ -53,7 +53,7 @@ const BADGES = [
   {id:'start', e:'🌱', n:'Day One', d:'Create your plan', ok:c => !!c.p},
   {id:'first', e:'👟', n:'First Step', d:'Complete a workout', ok:c => c.done >= 1, prog:c => [c.done, 1]},
   {id:'w10', e:'🔟', n:'Double Digits', d:'Complete 10 workouts', ok:c => c.done >= 10, prog:c => [c.done, 10]},
-  {id:'w50', e:'🏅', n:'Fifty Votes', d:'Complete 50 workouts', ok:c => c.done >= 50, prog:c => [c.done, 50]},
+  {id:'w50', e:'🏅', n:'Fifty Workouts', d:'Complete 50 workouts', ok:c => c.done >= 50, prog:c => [c.done, 50]},
   {id:'w100', e:'💯', n:'Century Club', d:'Complete 100 workouts', ok:c => c.done >= 100, prog:c => [c.done, 100]},
   {id:'s3', e:'🎩', n:'Hat Trick', d:'3 workouts in a row', ok:c => c.st.streak >= 3, prog:c => [c.st.streak, 3]},
   {id:'s7', e:'🔥', n:'Week Warrior', d:'7 workouts in a row', ok:c => c.st.streak >= 7, prog:c => [c.st.streak, 7]},
@@ -93,7 +93,7 @@ function trophyHtml() {
 }
 function pbHtml(st) {
   const s = S.snap || {}, k = (l, v, sub) => `<div class="kpi"><small>${l}</small><b>${v}</b><small>${sub}</small></div>`;
-  return `<h3>Personal bests</h3><div class="kpis">${k('Longest run', s.longest ? s.longest.toFixed(1) + ' mi' : 'n/a', 'beat it for confetti')}${k('Fastest pace', s.pace ? fmtPace(s.pace) + '/mi' : 'n/a', 'on runs of 1 mi or more')}${k('Biggest week', s.wk ? s.wk.toFixed(1) + ' mi' : 'n/a', 'weekly running miles')}${k('Workouts done', s.done || 0, 'each one a vote for you')}</div>`;
+  return `<h3>Personal bests</h3><div class="kpis">${k('Longest run', s.longest ? s.longest.toFixed(1) + ' mi' : 'n/a', 'beat it for confetti')}${k('Fastest pace', s.pace ? fmtPace(s.pace) + '/mi' : 'n/a', 'on runs of 1 mi or more')}${k('Biggest week', s.wk ? s.wk.toFixed(1) + ' mi' : 'n/a', 'weekly running miles')}${k('Workouts done', s.done || 0, 'every session counts')}</div>`;
 }
 
 /* ---------- After every change: detect wins, PBs and new trophies ---------- */

@@ -16,11 +16,14 @@ const MOB = {
   upback: ['Cat-cow, 10 slow reps', 'Open books (side-lying rotation), 8 per side', 'Thoracic extension over a rolled towel, 8 reps', "Child's pose with side reach, {45}s per side"],
   lowback: ['Cat-cow, 10 slow reps', 'Supine knee-to-chest, {45}s per side', 'Supine spinal twist, {60}s per side', 'Bird-dog, 8 per side', 'Dead bug, 8 per side'],
   splits: ["Half splits (runner's stretch), {60}s per side", 'Low lunge hold, {60}s per side', 'Wide-leg forward fold, {60}s', 'Frog stretch, {60}s', 'Supported front split on blocks or cushions, {45}s per side'],
+  pelvic: ['Diaphragmatic breathing with gentle pelvic floor lift on the exhale and full release on the inhale, 10 breaths', 'Glute bridge, exhale to lift, 10 reps', 'Side-lying clamshell, 12 per side', 'Bird-dog, 8 per side', 'Happy baby, {60}s', 'Deep squat (malasana) with relaxed pelvic floor, {60}s'],
   full: ["World's greatest stretch, 5 per side", 'Down dog to cobra flow, 8 reps', 'Deep squat hold, {60}s', 'Cat-cow, 10 slow reps', 'Thread the needle, 8 per side']
 };
-const AREAMAP = {'Hamstrings':'hamstrings','Hips':'hips','Quads':'quads','Calves/ankles':'calves','Shoulders':'shoulders','Upper back':'upback','Lower back':'lowback','Splits':'splits','Full body':'full'};
+const pelvicOn = p => /Sometimes|Often/.test(p.intake?.pelvic || '') || ['pregnant', 'postpartum'].includes(p.stage || stageKey(p.intake?.stage));
+const AREAMAP = {'Pelvic floor':'pelvic', 'Hamstrings':'hamstrings','Hips':'hips','Quads':'quads','Calves/ankles':'calves','Shoulders':'shoulders','Upper back':'upback','Lower back':'lowback','Splits':'splits','Full body':'full'};
 function mobParts(p, mi, wk, only) {
-  const sel = only ? [only] : (p.intake?.fxAreas || []).map(a => AREAMAP[a]).filter(Boolean), areas = sel.length ? sel : ['hips', 'hamstrings', 'calves', 'upback'];
+  const sel = only ? [only] : (p.intake?.fxAreas || []).map(a => AREAMAP[a]).filter(Boolean); let areas = sel.length ? sel : ['hips', 'hamstrings', 'calves', 'upback'];
+  if (!only && pelvicOn(p) && !areas.includes('pelvic')) areas = [...areas, 'pelvic'];
   const bump = Math.min(30, Math.floor(wk / 3) * 10), out = [], seen = new Set();
   for (let k = 0; out.length < 6 && k < 30; k++) { const l = MOB[areas[k % areas.length]], t = l[(mi + Math.floor(k / areas.length)) % l.length]; if (!seen.has(t)) { seen.add(t); out.push(t); } }
   const parts = [{t:'Warm-up: 2 min easy march and arm circles'}].concat(out.map(t => ({t:t.replace(/\{(\d+)\}/g, (m, x) => +x + bump)})));
@@ -53,20 +56,27 @@ function yogaSession(p, yi, wk, date, deload) {
   return {title:`${f.name} (${sess})`, desc:`${SEAS[seasonOf(date)]} ${ph} ${DAYF[dow]} Twist: ${TWISTS[(yi * 3 + wk) % TWISTS.length]} Self-guided: breathe slowly and hold poses about 5 breaths unless noted.`, parts:parts.map(t => ({t}))};
 }
 
+/* Each movement lists options best-first; an option shows up only if the athlete selected the equipment it needs (null = bodyweight). */
+const STR = {
+  squat: [['Back squat, 6 reps', [/barbell and rack/i]], ['Smith machine squat, 8 reps', [/smith/i]], ['Leg press, 10 reps', [/leg press/i]], ['Hack squat, 8 reps', [/hack squat/i]], ['Goblet squat, 10 reps', [/dumbbell|kettlebell/i]], ['Banded squat, 15 reps', [/band/i]], ['Bodyweight squat, 15 reps', null]],
+  hinge: [['Romanian deadlift, 8 reps', [/barbell and rack/i]], ['Trap bar deadlift, 6 reps', [/trap bar/i]], ['Dumbbell Romanian deadlift, 10 reps', [/dumbbell|kettlebell/i]], ['Seated or lying leg curl, 10 reps', [/leg curl/i]], ['Banded good morning, 12 reps', [/band/i]], ['Single-leg glute bridge, 12 per leg', null]],
+  single: [['Dumbbell split squat, 8 per leg', [/dumbbell|kettlebell/i]], ['Step-up onto a bench or plyo box, 8 per leg', [/bench|plyo/i]], ['Leg extension, 12 reps', [/leg extension/i]], ['Reverse lunge, 10 per leg', null]],
+  calf: [['Single-leg calf raise, 12 per leg', null]],
+  push: [['Bench press, 6 reps', [/barbell and rack/i, /bench/i]], ['Chest press machine, 10 reps', [/chest press/i]], ['Dumbbell bench press, 10 reps', [/dumbbell/i, /bench/i]], ['Dumbbell floor press, 10 reps', [/dumbbell/i]], ['Push-up, 10 reps', null]],
+  row: [['Barbell row, 8 reps', [/barbell and rack/i]], ['Seated row, 10 reps', [/seated row|cable/i]], ['One-arm dumbbell row, 10 per arm', [/dumbbell/i]], ['Suspension (TRX) row, 10 reps', [/trx|suspension/i]], ['Banded row, 12 reps', [/band/i]], ['Superman hold, 20 sec', null]],
+  over: [['Overhead press, 6 reps', [/barbell and rack/i]], ['Shoulder press machine, 10 reps', [/shoulder press/i]], ['Dumbbell overhead press, 8 reps', [/dumbbell|kettlebell/i]], ['Banded overhead press, 12 reps', [/band/i]], ['Pike push-up, 8 reps', null]],
+  vpull: [['Pull-up, 5 reps', [/pull-up bar/i]], ['Assisted pull-up, 8 reps', [/assisted/i]], ['Lat pulldown, 10 reps', [/pulldown/i]], ['Banded pull-apart, 15 reps', [/band/i]], ['Dumbbell rear-delt raise, 12 reps', [/dumbbell/i]], ['Prone Y-T-W raise, 8 reps each', null]]
+};
+const strOk = (p, e) => !e || e.every(rx => eqHas(p, rx));
+function strPick(p, key, si, offset) { const av = STR[key].filter(o => strOk(p, o[1])); return av[(Math.floor(si / 2) + (offset || 0)) % Math.min(2, av.length)][0]; }
 function strengthParts(p, si, deload) {
-  const bar = eqHas(p, /barbell|trap bar|smith/i), mach = eqHas(p, /leg press|hack squat|cable|pulldown|chest press|machine/i), db = eqHas(p, /dumbbell|kettlebell/i), band = eqHas(p, /band|trx/i), pu = eqHas(p, /pull-up/i);
-  const low = bar ? [['Back squat, 6 reps',3],['Romanian deadlift, 8 reps',3],['Walking lunge, 10 per leg',2],['Standing calf raise, 12 reps',3]]
-    : mach ? [['Leg press, 10 reps',3],['Leg curl, 10 reps',3],['Step-up or split squat, 8 per leg',2],['Calf raise, 12 reps',3]]
-    : db ? [['Goblet squat, 10 reps',3],['Dumbbell Romanian deadlift, 10 reps',3],['Split squat, 8 per leg',2],['Single-leg calf raise, 12 per leg',3]]
-    : band ? [['Banded squat, 15 reps',3],['Banded glute bridge, 15 reps',3],['Banded good morning, 12 reps',2],['Reverse lunge, 10 per leg',2]]
-    : [['Bodyweight squat, 15 reps',3],['Reverse lunge, 10 per leg',3],['Single-leg glute bridge, 12 per leg',3],['Calf raise, 15 reps',3]];
-  const up = bar ? [['Bench press, 6 reps',3],['Barbell row, 8 reps',3],['Overhead press, 6 reps',3],pu ? ['Pull-up or assisted pull-up, 5 reps',3] : ['Face pull or rear-delt raise, 12 reps',2]]
-    : mach ? [['Chest press machine, 10 reps',3],['Seated row, 10 reps',3],['Shoulder press machine, 10 reps',3],['Lat pulldown, 10 reps',3]]
-    : db ? [['Dumbbell floor press, 10 reps',3],['One-arm dumbbell row, 10 per arm',3],['Dumbbell overhead press, 8 reps',3],pu ? ['Pull-up or negative pull-up, 5 reps',3] : ['Dumbbell rear-delt raise, 12 reps',2]]
-    : band ? [['Push-up, 10 reps',3],['Banded row, 12 reps',3],['Banded overhead press, 12 reps',3],['Banded pull-apart, 15 reps',2]]
-    : [['Push-up, 10 reps',3],['Pike push-up, 8 reps',3],['Superman hold, 20 sec',3],['Chair tricep dip, 10 reps',2]];
-  const core = [['Plank, 40 sec',3],['Dead bug, 8 per side',3],['Side plank, 30 sec per side',2]][si % 3];
-  return (si % 2 === 0 ? low : up).concat([core]).map(([t, n]) => ({t, n:deload ? Math.max(1, n - 1) : n}));
+  const pk = (k, n, o) => [strPick(p, k, si, o), n];
+  const hasBand = eqHas(p, /band/i), fem = isFemaleish(p.intake);
+  const core = [['Plank, 40 sec', 3], ['Dead bug, 8 per side', 3], ['Side plank, 30 sec per side', 2]][si % 3];
+  const pre = fem ? [[hasBand ? 'Warm-up: lateral band walk, 10 each way' : 'Warm-up: side steps and glute bridges, 10 each', 1]] : [];
+  const glute = fem && si % 2 === 0 ? [['Side-lying hip abduction, 12 per side', 2], ['Single-leg balance to soft landing, 5 per leg', 2]] : [];
+  const body = si % 2 === 0 ? [pk('squat', 3), pk('hinge', 3, 1), pk('single', 2), pk('calf', 3)] : [pk('push', 3), pk('row', 3), pk('over', 3), pk('vpull', 2)];
+  return pre.concat(body, glute, [core]).map(([t, n]) => ({t, n:deload ? Math.max(1, n - 1) : n}));
 }
 const strengthDesc = d => 'Choose loads that leave about 2 reps in reserve. Add a little weight when every set feels smooth.' + (d ? ' Deload week: one fewer set per exercise.' : '');
 function crossFor(p, mins) {
@@ -84,8 +94,8 @@ function qualityFor(wk) {
 }
 const SLOTS = {2:[1,5],3:[1,3,5],4:[1,2,4,5],5:[0,1,3,4,5],6:[0,1,2,3,4,5],7:[0,1,2,3,4,5,6]};
 const SEQ = {2:['quality','long'],3:['quality','strength','long'],4:['quality','easy','strength','long'],5:['easy','quality','strength','easy','long'],6:['easy','quality','strength','easy','mobility','long'],7:['easy','quality','strength','easy','mobility','long','cross']};
-function mixWeek(G, n) {
-  const w = {strength:G.has('strength') ? 3 : G.has('loss') ? 2 : 1, cross:G.has('loss') ? 3 : 1, yoga:G.has('yoga') ? 2 : 0, mobility:G.has('flex') ? 2 : 0}, left = {...w}, out = [];
+function mixWeek(G, n, sp = []) {
+  const w = {strength:G.has('strength') ? 3 : G.has('loss') ? 2 : 1, cross:G.has('loss') ? 3 : 1, yoga:G.has('yoga') ? 2 : 0, mobility:G.has('flex') ? 2 : 0}; sp.forEach(t => w[t] = 2); const left = {...w}, out = [];
   while (out.length < n) {
     if (Object.values(left).every(v => v <= 0)) Object.assign(left, w);
     let ks = Object.keys(left).filter(k => left[k] > 0 && k !== out[out.length - 1]); if (!ks.length) ks = Object.keys(left).filter(k => left[k] > 0);
@@ -93,9 +103,15 @@ function mixWeek(G, n) {
   }
   return out;
 }
-function defaultNutrition(G, ed) {
+function defaultNutrition(G, ed, stage, fem) {
   const b = ['Build most meals around a protein, a plant (vegetables or fruit), and a smart carbohydrate.', 'Drink water steadily through the day; pale-yellow urine is a good sign.', 'After harder sessions, eat carbohydrate plus protein within about 2 hours.'];
   if (ed) return b.slice(0, 2).concat(['Food guidance stays gentle: focus on fueling your training and enjoying a variety of foods, not numbers.']);
+  if (fem) b.push('Female athletes are more prone to low iron: if you feel unusually tired, ask a clinician about checking ferritin, and pair iron-rich foods with vitamin C.');
+  if (stage === 'regular' || stage === 'irregular') b.push('Appetite often rises in the luteal phase. That is normal, so eat enough to fuel training.');
+  if (stage === 'pregnant') b.push("Your body is doing important work. Eat regularly and enough, and expect needs for protein, iron, folate, calcium and fluids to rise. Follow your provider's guidance on weight, food safety (such as avoiding raw or undercooked foods and unpasteurized dairy) and caffeine.");
+  if (stage === 'recovering') b.push('Eat regularly and enough to support healing. There are no food targets here; ask your care team if you have questions.');
+  if (stage === 'postpartum') b.push('Fuel generously while recovering, especially if breastfeeding, and keep water within reach. There is no deadline for your body to "get back" to anything.');
+  if (stage === 'peri' || stage === 'meno') b.push('Prioritize protein, calcium and vitamin D to support muscle and bone.');
   if (G.has('loss')) b.push('Aim for a modest, sustainable energy deficit; slow change protects muscle and training energy.');
   if (G.has('distance')) b.push('On runs over about 75 minutes, practice 30-60 g of carbohydrate per hour plus fluids.');
   if (G.has('strength')) b.push('Spread protein through the day, roughly 20-40 g per meal.');
@@ -104,19 +120,22 @@ function defaultNutrition(G, ed) {
 }
 function algoPlan(p) {
   const n = clamp(p.days || 4, 2, 7), G = new Set(p.gk?.length ? p.gk : (p.goals || [])), runner = G.has('faster') || G.has('distance') || G.size === 0, sched = {};
+  const stg = p.stage || stageKey(p.intake?.stage); if (stg === 'peri' || stg === 'meno') G.add('strength'); if (pelvicOn(p) && n >= 3) G.add('flex');
+  const sportTypes = (p.intake?.sports || []).map(x => SPORTS[x]).filter(Boolean).slice(0, 3);
   if (runner) {
     const seq = [...SEQ[n]], swap = t => { const i = seq.indexOf('easy'); if (i >= 0) seq[i] = t; };
     if (G.has('strength') && n >= 4) swap('strength'); if (G.has('flex') && n >= 3) swap('mobility'); if (G.has('yoga') && n >= 3) swap('yoga');
     SLOTS[n].forEach((d, i) => sched[d] = seq[i]);
-  } else { const mix = mixWeek(G, n); SLOTS[n].forEach((d, i) => sched[d] = mix[i]); }
+  } else { const mix = mixWeek(G, n, sportTypes); SLOTS[n].forEach((d, i) => sched[d] = mix[i]); }
   for (let d = 0; d < 7; d++) { const x = p.prefs?.[d]; if (x === 'rest') delete sched[d]; else if (x && x !== 'auto' && TYPES[x]) sched[d] = x; }
   [['yoga', 'yoga'], ['flex', 'mobility']].forEach(([g, t]) => {
     if (G.has(g) && !Object.values(sched).includes(t)) { const f = [0,1,2,3,4,5,6].filter(d => !sched[d] && p.prefs?.[d] !== 'rest'); if (f.length) sched[f[Math.floor(f.length / 2)]] = t; }
   });
+  if (runner) sportTypes.forEach(t => { if (Object.values(sched).includes(t)) return; const f = [0, 1, 2, 3, 4, 5, 6].filter(d => !sched[d] && p.prefs?.[d] !== 'rest'); if (f.length) sched[f[Math.floor(f.length / 2)]] = t; else { const d = Object.keys(sched).find(k => sched[k] === 'cross') ?? Object.keys(sched).reverse().find(k => sched[k] === 'easy'); if (d !== undefined) sched[d] = t; } });
   const base = p.miles || 12, easyN = Object.values(sched).filter(t => t === 'easy').length || 1, out = [];
   let si = 0, yi = 0, mi = 0;
   for (let w = 0; w < p.weeks; w++) {
-    const deload = w % 4 === 3, taper = w === p.weeks - 1 && G.has('distance') ? .6 : 1, m = base * Math.min(1.6, 1.07 ** w) * (deload ? .75 : 1) * taper;
+    const dl = p.flags?.reds ? 3 : 4, up = p.flags?.reds ? 1.05 : 1.07, deload = w % dl === dl - 1, taper = w === p.weeks - 1 && G.has('distance') ? .6 : 1, m = base * Math.min(1.6, up ** w) * (deload ? .75 : 1) * taper;
     for (const [ds, t] of Object.entries(sched)) {
       const date = add(p.start, w * 7 + +ds), o = {id:uid(), date, type:t, done:false, parts:[], meta:{w, deload}};
       if (t === 'long') { o.dist = rnd5(m * .35); o.title = `Long run ${o.dist} mi`; o.desc = 'Conversational pace. Practice fuel and hydration.'; o.parts = [{t:`Run ${o.dist} mi at conversational pace`}, {t:'Fuel and water practice every 20-30 min'}, {t:'Cool-down: 5 min walk and light stretch'}]; }
@@ -126,6 +145,7 @@ function algoPlan(p) {
       else if (t === 'mobility') { o.meta.mi = mi; o.title = 'Mobility'; o.desc = 'Move gently into each position; no pain, just a stretch.' + (w >= 3 ? ' Holds are longer than earlier weeks.' : ''); o.parts = mobParts(p, mi++, w); }
       else if (t === 'yoga') { o.meta.yi = yi; Object.assign(o, yogaSession(p, yi++, w, date, deload)); }
       else if (t === 'cross') { Object.assign(o, crossFor(p, G.has('loss') ? 45 : 40)); }
+      else if (SDEF[t]) Object.assign(o, sportBuild(t, SDEF[t]));
       else { o.title = tl(t); o.desc = ''; }
       o.parts = normParts(o.parts); out.push(o);
     }
@@ -159,12 +179,12 @@ function ruleAdjust(p, e, from) {
       if (inR) o = sev >= 2 ? rest('illness') : (hard || w.type === 'strength') ? {type:'cross', title:'Easy walk (mild illness)', dist:0, desc:'20-30 min easy walk only if symptoms are above the neck and you feel OK. Otherwise rest.', parts:[{t:'Easy walk, 20-30 min'}]} : run ? easyRun(.6, 'mild illness') : null;
       else o = hard ? easyRun(.6, 'easing back') : run ? easyRun(.8, 'easing back') : w.type === 'strength' ? {parts:red()} : null;
     } else if (e.kind === 'period') {
-      if (inR) o = hard ? easyRun(.7, 'period') : w.type === 'strength' ? {desc:(w.desc || '') + ' Lighter day: reduce load as needed.', parts:red()} : null;
+      if (inR && sev >= 2) o = hard ? easyRun(.7, 'period') : w.type === 'strength' ? {desc:(w.desc || '') + ' Lighter day: reduce load as needed.', parts:red()} : null;
     } else if (cls === 'lower') {
-      if (inR) o = run ? (sev >= 3 ? rest('injury') : cx('low-impact swap')) : w.type === 'strength' ? {title:'Upper-body strength (lower-body injury)', desc:strengthDesc(), parts:strengthParts(p, 1, false)} : {desc:(w.desc || '') + ' Avoid painful ranges around the injured area.'};
+      if (inR) o = (run || IMPACT_TYPES.includes(w.type)) ? (sev >= 3 ? rest('injury') : cx('low-impact swap')) : w.type === 'strength' ? {title:'Upper-body strength (lower-body injury)', desc:strengthDesc(), parts:strengthParts(p, 1, false)} : {desc:(w.desc || '') + ' Avoid painful ranges around the injured area.'};
       else o = hard ? easyRun(.6, 'return') : run ? easyRun(.75, 'return') : w.type === 'strength' ? {parts:red()} : null;
     } else if (cls === 'back') {
-      if (inR) o = run ? (sev >= 3 ? cx('back care') : easyRun(.6, 'back care')) : w.type === 'strength' ? {type:'mobility', title:'Gentle mobility and core (back care)', desc:'No loaded spinal work. Move gently within comfort.', parts:mobParts(p, 0, 0, 'lowback')} : {desc:(w.desc || '') + ' Stay gentle with the back.'};
+      if (inR) o = IMPACT_TYPES.includes(w.type) ? cx('back care') : run ? (sev >= 3 ? cx('back care') : easyRun(.6, 'back care')) : w.type === 'strength' ? {type:'mobility', title:'Gentle mobility and core (back care)', desc:'No loaded spinal work. Move gently within comfort.', parts:mobParts(p, 0, 0, 'lowback')} : {desc:(w.desc || '') + ' Stay gentle with the back.'};
       else o = hard ? easyRun(.7, 'return') : null;
     } else if (cls === 'upper') {
       if (inR) o = w.type === 'strength' ? (sev >= 3 ? {type:'mobility', title:'Gentle mobility (upper-body injury)', desc:'Lower-body mobility only. Keep the injured area still.', parts:mobParts(p, 0, 0, 'hips')} : {title:'Lower-body strength (upper-body injury)', desc:strengthDesc(), parts:strengthParts(p, 0, false)}) : w.type === 'yoga' ? {desc:(w.desc || '') + ' No weight on the arms; stay with standing and seated poses.'} : null;
@@ -218,14 +238,16 @@ function partPh(p, w, x) {
   if (x.ph) return x.ph; const t = x.t;
   if (w.type === 'easy' || w.type === 'long') { if (/^(Easy run|Run )/i.test(t)) { const r = recPace(p, w.type); return r ? `pace, ${fmtPace(r)}/mi` : 'pace (min/mi)'; } return /stride/i.test(t) ? 'how did they feel?' : ''; }
   if (w.type === 'quality') { if (/\bx\b|tempo/i.test(t)) { const r = recPace(p, 'quality'); return r ? `pace, ${fmtPace(r)}/mi` : 'pace (min/mi)'; } return ''; }
-  if (w.type === 'strength') { const m = t.match(/(\d+)\s*sec/i) || t.match(/(\d+)\s*(?:reps|per)/i); return /sec/i.test(t) ? `${m ? m[1] : 30} seconds` : `${m ? m[1] : 10} reps @ lb`; }
+  if (w.type === 'strength') { const m = t.match(/(\d+)\s*sec/i) || t.match(/(\d+)\s*(?:reps|per)/i); return /sec/i.test(t) ? `${m ? m[1] : 30} seconds` : `${m ? m[1] : 10} reps`; }
   if (w.type === 'cross') return 'minutes or distance';
   return '';
 }
+const isWt = t => !/sec|bodyweight|push-up|pike|dead bug|band|abduction|balance|bridge|superman|Y-T-W|plank|suspension|pull-up|warm-up|cool-down/i.test(t);
 function logInfo(w) {
   const p = P(), notes = []; let mins = 0;
-  (w.parts || []).forEach(x => { const vs = x.v.filter(Boolean); if (vs.length) notes.push(`${x.t}: ${vs.join(' / ')}`); });
+  (w.parts || []).forEach(x => { const dn = x.c.filter(Boolean).length; if (!dn) return; const vs = x.c.map((c, i) => c ? [x.v[i], (x.w || [])[i] ? (x.w[i] + ' lb') : ''].filter(Boolean).join(' @ ') : '').filter(Boolean); notes.push(`${x.t}: ${dn}/${x.c.length} done${vs.length ? ' (' + vs.join(' / ') + ')' : ''}`); });
   if ((w.type === 'easy' || w.type === 'long') && w.dist) { const m = (w.parts || [])[0], pace = paceOf(m?.v?.[0]) || paceOf(m?.ph?.match(/\d{1,2}:\d{2}/)?.[0]) || recPace(p, w.type); if (pace) mins = Math.round(pace * w.dist * 10) / 10; }
+  else if (w.mins) mins = w.mins;
   else if (w.type === 'cross') { const m = (w.parts?.[0]?.t || '').match(/(\d+)\s*min/); if (m) mins = +m[1]; }
   return {mins, notes:notes.join('\n')};
 }
@@ -241,6 +263,7 @@ function ensureParts(p) {
     else if (w.type === 'quality') { const q = qualityFor(wk); o = {title:q.title, desc:'Warm up well; the hard parts should feel controlled, not all-out.', parts:q.parts}; }
     else if (w.type === 'long') o = {parts:[{t:`Run ${w.dist || 5} mi at conversational pace`}, {t:'Fuel and water practice every 20-30 min'}, {t:'Cool-down: 5 min walk and light stretch'}]};
     else if (w.type === 'easy') o = {parts:[{t:`Easy run ${w.dist || 3} mi, conversational`}]};
+    if (!o && SDEF[w.type]) { o = sportBuild(w.type, w.mins || SDEF[w.type]); w.mins = o.mins; }
     if (o) { changed = true; w.parts = normParts(o.parts); if (o.title && ['strength', 'quality'].includes(w.type)) w.title = o.title; if (o.desc && (['strength', 'quality'].includes(w.type) || !w.desc)) w.desc = o.desc; w.meta = w.meta || {w:wk, deload}; }
   });
   return changed;

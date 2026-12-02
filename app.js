@@ -2,9 +2,9 @@
 /* ZoRuns core: helpers, state, events, drag and drop. No account, no backend: all data lives in localStorage. */
 const $ = s => document.querySelector(s), KEY = 'zoruns.v1';
 const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-const TYPES = {easy:'Easy run', quality:'Quality run', long:'Long run', strength:'Strength', mobility:'Mobility', yoga:'Yoga', cross:'Cross-train', rest:'Rest'};
-const CODE = {easy:'E', quality:'Q', long:'L', strength:'S', mobility:'M', yoga:'Y', cross:'X', rest:'-'};
-const RUN = ['easy', 'quality', 'long'];
+const TYPES = {easy:'Easy run', quality:'Quality run', long:'Long run', trail:'Trail run', strength:'Strength', mobility:'Mobility', yoga:'Yoga', pilates:'Pilates', lagree:'Lagree', barre:'Barre', hike:'Hike', walk:'Walk', swim:'Swim', bike:'Bike', row:'Rowing', hiit:'HIIT / boot camp', dance:'Dance', climb:'Climbing', boxing:'Boxing', racquet:'Tennis / pickleball', team:'Team sport', sport:'Other sport', cross:'Cross-train', rest:'Rest'};
+const CODE = {easy:'E', quality:'Q', long:'L', trail:'T', strength:'S', mobility:'M', yoga:'Y', pilates:'Pi', lagree:'Lg', barre:'Br', hike:'Hk', walk:'Wk', swim:'Sw', bike:'Bk', row:'Rw', hiit:'Hi', dance:'Da', climb:'Cl', boxing:'Bx', racquet:'Rq', team:'Tm', sport:'Sp', cross:'X', rest:'-'};
+const RUN = ['easy', 'quality', 'long', 'trail'];
 const tl = t => TYPES[t] || (t === 'weight' ? 'Weight check-in' : 'Other');
 const uid = () => Math.random().toString(36).slice(2, 9);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,7 +27,7 @@ if (navigator.storage?.persist) navigator.storage.persist();
 
 const normParts = a => (a || []).map(x => {
   if (typeof x === 'string') x = {t:x}; const n = Math.max(1, Math.min(12, +(x.n || x.sets) || 1));
-  const o = {t:String(x.t || x.text || ''), n, c:Array.isArray(x.c) && x.c.length === n ? x.c.map(Boolean) : Array(n).fill(false), v:Array.isArray(x.v) && x.v.length === n ? x.v.map(s => String(s ?? '')) : Array(n).fill('')};
+  const o = {t:String(x.t || x.text || ''), n, c:Array.isArray(x.c) && x.c.length === n ? x.c.map(Boolean) : Array(n).fill(false), v:Array.isArray(x.v) && x.v.length === n ? x.v.map(s => String(s ?? '')) : Array(n).fill(''), w:Array.isArray(x.w) && x.w.length === n ? x.w.map(s => String(s ?? '')) : Array(n).fill('')};
   if (x.ph) o.ph = x.ph; return o;
 }).filter(x => x.t);
 const KIND = {injury:'Injury', illness:'Illness', period:'Period'}, SEVL = ['Mild', 'Moderate', 'Severe'];
@@ -72,7 +72,8 @@ const actions = {
   mon: b => { const d = parse(ui.mon + '-01'); d.setMonth(d.getMonth() + +b.dataset.d); ui.mon = iso(d).slice(0, 7); ui.sel = ui.mon === today().slice(0, 7) ? today() : ui.mon + '-01'; },
   wk: b => { ui.sel = add(ui.sel, +b.dataset.d); ui.mon = ui.sel.slice(0, 7); },
   view: b => { ui.view = b.dataset.v; }, today: () => focusNow(P()),
-  done: b => { const w = findW(b.dataset.id); markDone(w, !w.done); },
+  done: b => { const w = findW(b.dataset.id); if (w.done) { markDone(w, false, true); return; } const n = (w.parts || []).length; if (n && !w.parts.some(x => x.c.some(Boolean))) { toast('Check what you did first, or tap Check all.'); return true; } markDone(w, true, true); const tot = w.parts.reduce((a, x) => a + x.c.length, 0), dn = w.parts.reduce((a, x) => a + x.c.filter(Boolean).length, 0); if (n && dn < tot) toast(`Saved ${dn} of ${tot}. Partial counts. Showing up is the win.`); },
+  checkall: b => { const w = findW(b.dataset.id); (w.parts || []).forEach(x => x.c = x.c.map(() => true)); },
   feel: b => { const w = findW(b.dataset.id); w.feel = b.dataset.v; },
   del: b => { const p = P(); p.workouts = p.workouts.filter(w => w.id !== b.dataset.id); S.logs = S.logs.filter(l => l.wid !== b.dataset.id); },
   addform: () => { ui.form = 'add'; }, healthform: () => { ui.form = 'health'; }, cancel: () => { ui.form = null; ui.logEdit = null; },
@@ -92,8 +93,9 @@ document.addEventListener('change', e => {
   if (a === 'move' && t.value) step(() => { const w = findW(t.dataset.id); /^[+-]/.test(t.value) ? moveW(w.id, add(w.date, +t.value), false) : moveW(w.id, t.value, true); });
   if (a === 'part') step(() => {
     const w = findW(t.dataset.id); w.parts[+t.dataset.p].c[+t.dataset.s] = t.checked;
-    const all = w.parts.every(x => x.c.every(Boolean)); if (all && !w.done) markDone(w, true, true); else if (!all && w.done) markDone(w, false, true);
+    const all = w.parts.every(x => x.c.every(Boolean)), any = w.parts.some(x => x.c.some(Boolean)); if (all && !w.done) markDone(w, true, true); else if (w.done && !any) markDone(w, false, true); else if (w.done) syncLog(w);
   });
+  if (a === 'pw') { const w = findW(t.dataset.id); w.parts[+t.dataset.p].w[+t.dataset.s] = t.value.trim(); if (w.done) syncLog(w); save(); }
   if (a === 'pv') { const w = findW(t.dataset.id); w.parts[+t.dataset.p].v[+t.dataset.s] = t.value.trim(); if (w.done) syncLog(w); save(); }
   if (a === 'import' && t.files[0]) t.files[0].text().then(x => { try { S = {...DEF(), ...JSON.parse(x)}; save(); render(); } catch { toast('Invalid backup file'); } });
 });
