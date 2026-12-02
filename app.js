@@ -1,188 +1,171 @@
 'use strict';
-/* ZoRuns: no account, no backend. Everything lives in this browser's localStorage. */
+/* ZoRuns core: state, helpers, plan calendar, log. No account, no backend: all data lives in localStorage. */
 const $ = s => document.querySelector(s), KEY = 'zoruns.v1';
 const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-const TYPES = {easy:'Easy run',quality:'Quality run',long:'Long run',strength:'Strength',mobility:'Mobility',yoga:'Yoga',cross:'Cross-train',rest:'Rest'};
-const RUN = ['easy','quality','long'];
-const GOALS = [['faster','Run faster'],['distance','Run a distance'],['strength','Get stronger'],['flex','More flexible'],['loss','Lose weight']];
-const EQ = [['gym','Full gym'],['db','Dumbbells'],['bands','Bands'],['bike','Bike'],['pool','Pool'],['treadmill','Treadmill'],['foam','Foam roller']];
+const TYPES = {easy:'Easy run', quality:'Quality run', long:'Long run', strength:'Strength', mobility:'Mobility', yoga:'Yoga', cross:'Cross-train', rest:'Rest'};
+const CODE = {easy:'E', quality:'Q', long:'L', strength:'S', mobility:'M', yoga:'Y', cross:'X', rest:'-'};
+const RUN = ['easy', 'quality', 'long'];
+const tl = t => TYPES[t] || 'Other';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const iso = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const parse = s => new Date(s + 'T12:00:00');
 const add = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
 const monday = s => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
 const today = () => iso(new Date());
-
-function load() { try { return JSON.parse(localStorage[KEY]); } catch { return {plans:[], active:null, logs:[], flags:[], settings:{}}; } }
-function save() { try { localStorage[KEY] = JSON.stringify(S); } catch (e) { alert('Could not save: ' + e.message); } }
-let S = load(), ui = {tab:'plan', week:0, logFor:null};
+const dayNum = s => Math.floor(parse(s) / 864e5);
+const pick = (a, s) => a[Math.abs(s) % a.length];
+const DEF = () => ({plans:[], active:null, logs:[], health:[], settings:{}, equip:{}, hydration:{}, habits:{}, meals:{}, journal:{}});
+function load() { try { return {...DEF(), ...JSON.parse(localStorage[KEY])}; } catch { return DEF(); } }
+function save() { try { localStorage[KEY] = JSON.stringify(S); } catch (e) { toast('Could not save: ' + e.message); } }
+function toast(m) { const t = $('#toast'); if (!t) return; t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 5000); }
+let S = load(), ui = {tab:'plan', sel:today(), mon:today().slice(0, 7), view:'month', form:null, logEdit:null};
 const P = () => S.plans.find(p => p.id === S.active);
-const setWeekToNow = p => ui.week = p ? Math.max(0, Math.min(p.weeks - 1, Math.floor((parse(today()) - parse(p.start)) / 6048e5))) : 0;
+const findW = id => P()?.workouts.find(w => w.id === id);
+function focusNow(p) { const t = today(); ui.sel = p ? (t < p.start ? p.start : t > add(p.start, p.weeks * 7 - 1) ? add(p.start, p.weeks * 7 - 1) : t) : t; ui.mon = ui.sel.slice(0, 7); }
 if (navigator.storage?.persist) navigator.storage.persist();
 
-/* ---------- Plan generation (built-in algorithm) ---------- */
-const SLOTS = {2:[1,5],3:[1,3,5],4:[1,2,4,5],5:[0,1,3,4,5],6:[0,1,2,3,4,5],7:[0,1,2,3,4,5,6]};
-const SEQ = {2:['quality','long'],3:['quality','strength','long'],4:['quality','easy','strength','long'],
-  5:['easy','quality','strength','easy','long'],6:['easy','quality','strength','easy','mobility','long'],
-  7:['easy','quality','strength','easy','mobility','long','cross']};
-const QUAL = ['Intervals: 6 x 400m fast, 90s jog between','Tempo: 20 min comfortably hard','Hills: 8 x 45s uphill, jog down','Fartlek: 8 x 1 min fast / 1 min easy'];
-function strengthText(eq, deload) {
-  const t = eq.includes('gym') ? 'Squat 3x6, Deadlift 3x5, Press 3x6, Rows 3x8, Core 2 sets'
-    : eq.includes('db') ? 'Goblet squat 3x10, DB RDL 3x10, DB press 3x10, 1-arm row 3x10, Split squat 3x8'
-    : eq.includes('bands') ? 'Banded squat 3x15, Glute bridge 3x15, Banded row 3x12, Push-ups 3x max'
-    : 'Squats 3x15, Lunges 3x10/leg, Push-ups 3 x max, Plank 3x45s, Glute bridge 3x15';
-  return t + (deload ? ' (deload week: do 2 sets of each)' : '');
-}
-function algoPlan(p) {
-  const n = Math.min(7, Math.max(2, p.days || 4)), seq = [...SEQ[n]], g = p.goals, out = [];
-  const swap = t => { const i = seq.indexOf('easy'); if (i >= 0) seq[i] = t; };
-  if (g.includes('strength') && n >= 4) swap('strength');
-  if (g.includes('flex') && n >= 3) swap('mobility');
-  const sched = {}; SLOTS[n].forEach((d, i) => sched[d] = seq[i]);
-  for (let d = 0; d < 7; d++) { const x = p.prefs[d]; if (x === 'rest') delete sched[d]; else if (x && x !== 'auto') sched[d] = x; }
-  const base = p.miles || 12, easyN = Object.values(sched).filter(t => t === 'easy').length || 1;
-  const r = x => Math.max(1, Math.round(x * 2) / 2);
-  for (let w = 0; w < p.weeks; w++) {
-    const deload = w % 4 === 3, taper = w === p.weeks - 1 && g.includes('distance') ? .6 : 1;
-    const m = base * Math.min(1.6, 1.07 ** w) * (deload ? .75 : 1) * taper;
-    for (const [d, t] of Object.entries(sched)) {
-      const o = {id:uid(), date:add(p.start, w * 7 + +d), type:t, done:false};
-      if (t === 'long') { o.dist = r(m * .35); o.title = `Long run ${o.dist} mi`; o.desc = 'Conversational pace. Practice fuel and hydration.'; }
-      else if (t === 'quality') { o.dist = r(m * .22); o.title = 'Quality run'; o.desc = `${QUAL[w % 4]}. Warm up and cool down 10 min each.`; }
-      else if (t === 'easy') { o.dist = r(m * .43 / easyN); o.title = `Easy run ${o.dist} mi`; o.desc = 'Easy effort.' + (g.includes('faster') ? ' Finish with 4 x 20s strides.' : ''); }
-      else if (t === 'strength') { o.title = 'Strength'; o.desc = strengthText(p.eq, deload); }
-      else if (t === 'mobility') { o.title = 'Mobility'; o.desc = '20-30 min: hips, hamstrings, calves, thoracic spine.'; }
-      else if (t === 'cross') { o.title = 'Cross-train'; o.desc = (p.eq.includes('bike') ? 'Bike 40 min easy' : p.eq.includes('pool') ? 'Swim 30 min easy' : 'Brisk walk 40 min') + (g.includes('loss') ? ', add 10 min if energy allows.' : '.'); }
-      else { o.title = TYPES[t] || t; o.desc = ''; }
-      out.push(o);
-    }
-  }
-  return out;
+const normParts = a => (a || []).map(x => { if (typeof x === 'string') x = {t:x}; const n = Math.max(1, Math.min(12, +(x.n || x.sets) || 1)); return {t:String(x.t || x.text || ''), n, c:Array.isArray(x.c) && x.c.length === n ? x.c.map(Boolean) : Array(n).fill(false)}; }).filter(x => x.t);
+const KIND = {injury:'Injury', illness:'Illness', period:'Period'}, SEVL = ['Mild', 'Moderate', 'Severe'];
+const healthEnd = e => e.end || add(e.start, Math.max(1, +e.days || 1) - 1);
+const healthOn = d => S.health.filter(e => d >= e.start && d <= healthEnd(e));
+const ADVICE = {
+  illness:'Neck-up symptoms only (stuffy nose, mild sore throat): an easy walk or rest. Fever, chest symptoms or body aches: full rest. Return gradually and keep intensity low for a few days. Not medical advice; see a doctor if symptoms are severe.',
+  injury:'Rest the area, avoid painful movement, and cross-train around it. See a clinician for sharp pain, swelling, numbness, or pain lasting over a week. Return gradually. Not medical advice.',
+  period:'Train as you feel. With good energy, do the planned session. With cramps or fatigue, swap hard runs for easy ones, lighten strength, or do mobility. Hydrate and rest if you feel dizzy. Not medical advice.'
+};
+const healthFlag = e => `<div class="flag"><b>${KIND[e.kind]}${e.kind === 'injury' && e.area ? ': ' + esc(e.area) : ''} (${SEVL[(e.sev || 1) - 1]})</b><br>${ADVICE[e.kind]}${e.notes ? '<br><i>' + esc(e.notes) + '</i>' : ''}</div>`;
+
+function markDone(w, on, keep) {
+  w.done = on;
+  if (!keep) (w.parts || []).forEach(p => p.c = p.c.map(() => on));
+  if (on) { if (!S.logs.some(l => l.wid === w.id)) S.logs.push({id:uid(), wid:w.id, date:w.date, type:w.type === 'rest' ? 'other' : w.type, title:w.title, dist:w.dist || 0, mins:0, rpe:0, weight:0, notes:'', auto:true}); }
+  else S.logs = S.logs.filter(l => l.wid !== w.id);
 }
 
-/* ---------- Views ---------- */
+const WITTY = [
+  'No plan yet. Bold strategy: hoping fitness arrives by osmosis. Let us build one instead.',
+  'Your future self left a note: "please make a plan." They were very polite about it.',
+  'This calendar is emptier than a gym on Super Bowl Sunday. Let us put some sneakers on it.',
+  'Running without a plan is just chasing buses with extra steps.',
+  'A goal without a plan is a wish wearing good shoes. Time to lace up.',
+  'Your couch has had a great run. Time to give it some competition.'
+];
+
+/* ---------- Plan (calendar) view ---------- */
 function vPlan() {
   const p = P();
-  if (!p) return `<h2>Welcome</h2><p>Create your first plan.</p><button data-act="tab" data-tab="new">Start intake</button>`;
-  const cur = add(p.start, ui.week * 7);
-  let h = `<div class="row"><button data-act="wk" data-d="-1">◀</button><b>${esc(p.name)}: Week ${ui.week + 1}/${p.weeks}</b><button data-act="wk" data-d="1">▶</button></div><p class="muted">${cur} to ${add(cur, 6)}</p>` + planNotes(p);
-  for (let i = 0; i < 7; i++) {
-    const date = add(cur, i), ws = p.workouts.filter(w => w.date === date), fl = S.flags.filter(f => f.date === date);
-    h += `<section class="day ${date === today() ? 'today' : ''}"><b>${DAYS[i]} ${date.slice(5)}</b>`
-      + fl.map(flagHtml).join('')
-      + (ws.map(w => wHtml(w, cur)).join('') || '<p class="muted">Nothing planned</p>')
-      + `<button data-act="add" data-date="${date}">+ Workout</button> <button data-act="flag" data-date="${date}" data-kind="sick">Sick</button> <button data-act="flag" data-date="${date}" data-kind="period">Period</button></section>`;
+  if (!p) return `<h2>Current plan</h2><div class="quip">${pick(WITTY, dayNum(today()))}</div><button data-act="newplan">Create my plan</button>`;
+  let h = `<h2>${esc(p.name)}</h2><div class="row"><button data-act="addform">+ Workout</button><button data-act="healthform">Report injury / illness</button></div>`;
+  if (ui.form === 'add') h += addForm(); if (ui.form === 'health') h += healthForm();
+  h += `<div class="row seg"><button class="${ui.view === 'month' ? 'on' : ''}" data-act="view" data-v="month">Month</button><button class="${ui.view === 'week' ? 'on' : ''}" data-act="view" data-v="week">Week</button><button data-act="today">Today</button></div>`;
+  if (ui.view === 'month') {
+    const label = parse(ui.mon + '-01').toLocaleString('default', {month:'long', year:'numeric'}), idx = {};
+    p.workouts.forEach(w => (idx[w.date] = idx[w.date] || []).push(w));
+    const first = monday(ui.mon + '-01'), lead = (parse(ui.mon + '-01').getDay() + 6) % 7, dim = new Date(+ui.mon.slice(0, 4), +ui.mon.slice(5, 7), 0).getDate(), rows = Math.ceil((lead + dim) / 7);
+    h += `<div class="row"><button data-act="mon" data-d="-1">◀</button><b>${label}</b><button data-act="mon" data-d="1">▶</button></div><div class="cal">${DAYS.map(d => `<div class="h">${d}</div>`).join('')}`;
+    for (let i = 0; i < rows * 7; i++) {
+      const d = add(first, i), ws = idx[d] || [];
+      h += `<button class="cell ${d.slice(0, 7) === ui.mon ? '' : 'out'} ${d === today() ? 'today' : ''} ${d === ui.sel ? 'sel' : ''}" data-act="sel" data-date="${d}"><span>${+d.slice(8)}</span><span class="tags">${ws.map(w => CODE[w.type] + (w.done ? '✓' : '')).join(' ')}</span>${healthOn(d).length ? '<i>!</i>' : ''}</button>`;
+    }
+    h += `</div><p class="muted">E easy, Q quality, L long, S strength, M mobility, Y yoga, X cross-train, ✓ done, ! health note</p>` + dayHtml(p, ui.sel);
+  } else {
+    const mon = monday(ui.sel);
+    h += `<div class="row"><button data-act="wk" data-d="-7">◀</button><b>Week of ${mon.slice(5)}</b><button data-act="wk" data-d="7">▶</button></div>`;
+    for (let i = 0; i < 7; i++) h += dayHtml(p, add(mon, i));
   }
-  return h;
+  return h + planNotes(p) + exportPanel();
 }
-function wHtml(w, cur) {
-  const opts = DAYS.map((d, i) => `<option value="${add(cur, i)}">${d} ${add(cur, i).slice(5)}</option>`).join('');
-  return `<div class="card ${w.done ? 'done' : ''}"><b>${w.done ? '✓ ' : ''}${esc(w.title)}</b> <span class="muted">(${TYPES[w.type]})</span><p>${esc(w.desc)}</p>
-  <button data-act="log" data-id="${w.id}">Log it</button> <button data-act="done" data-id="${w.id}">${w.done ? 'Undo' : 'Mark done'}</button> <button data-act="del" data-id="${w.id}">Delete</button>
+function planNotes(p) {
+  const wk = Math.floor((parse(monday(ui.sel)) - parse(p.start)) / 6048e5) + 1;
+  return (p.summary ? `<details><summary>Coach overview</summary><p>${esc(p.summary)}</p></details>` : '')
+    + (p.nutrition?.length ? `<details><summary>Nutrition guidance</summary><ul>${p.nutrition.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>` : '')
+    + (p.weekNotes?.[wk] ? `<p><b>Week ${wk} focus:</b> ${esc(p.weekNotes[wk])}</p>` : '');
+}
+const exportPanel = () => `<details><summary>Export to calendar</summary><label>What to export</label><select id="xs"><option value="week">The week I'm viewing</option><option value="month">The month I'm viewing</option><option value="plan">The whole plan</option></select><label>Start time (leave blank for all-day events)</label><input type="time" id="xt" value="${esc(S.settings.exportTime)}"><button data-act="ics">Download calendar file (.ics)</button><p class="muted">Google Calendar: calendar.google.com, Settings, Import and export, choose the file. Apple Calendar: open the downloaded file and pick a calendar (on iPhone, tap the file, then Add All).</p></details>`;
+function dayHtml(p, date) {
+  const ws = p.workouts.filter(w => w.date === date);
+  return `<section class="day ${date === today() ? 'today' : ''}"><b>${DAYS[(parse(date).getDay() + 6) % 7]} ${date.slice(5)}</b>${healthOn(date).map(healthFlag).join('')}${ws.map(wHtml).join('') || '<p class="muted">Nothing planned</p>'}</section>`;
+}
+const partsHtml = w => (w.parts || []).length ? `<ul class="parts">${w.parts.map((x, i) => `<li><span>${esc(x.t)}</span><span class="cb">${x.c.map((c, s) => `<input type="checkbox" data-act="part" data-id="${w.id}" data-p="${i}" data-s="${s}" ${c ? 'checked' : ''}>`).join('')}</span></li>`).join('')}</ul>` : '';
+function wHtml(w) {
+  const mon = monday(w.date), opts = DAYS.map((d, i) => `<option value="${add(mon, i)}">${d} ${add(mon, i).slice(5)}</option>`).join('');
+  return `<div class="card ${w.done ? 'done' : ''}"><b>${w.done ? '✓ ' : ''}${esc(w.title)}</b> <span class="muted">(${tl(w.type)})</span>${w.note ? `<div class="flag">${esc(w.note)}</div>` : ''}<p>${esc(w.desc)}</p>${partsHtml(w)}
+  <button data-act="done" data-id="${w.id}">${w.done ? 'Undo' : 'Mark done'}</button> ${w.type === 'yoga' ? `<button data-act="fresh" data-id="${w.id}">Fresh flow</button> ` : ''}<button data-act="del" data-id="${w.id}">Delete</button>
   <select data-act="move" data-id="${w.id}"><option value="">Move or swap to…</option>${opts}<option value="+7">Next week, same day</option><option value="-7">Previous week, same day</option></select></div>`;
 }
-const ADVICE = {
-  sick: 'Neck-up symptoms only (stuffy nose, mild sore throat): a 20-30 min easy walk or skip it. Fever, chest symptoms, or body aches: full rest. After illness, return gradually and keep intensity low for a few days. Not medical advice; see a doctor if symptoms are severe.',
-  period: 'Train as you feel. If energy is good, do the planned session. If cramps or fatigue: swap hard runs for easy runs, lighten strength, or do mobility. Hydrate and eat iron-rich foods. Heavy flow or dizziness: rest. Not medical advice.'};
-const flagHtml = f => `<div class="flag"><b>${f.type === 'sick' ? 'Sick' : 'Period'}</b> <button data-act="unflag" data-id="${f.id}">Remove</button><br>${ADVICE[f.type]}<br><button data-act="adapt" data-date="${f.date}" data-kind="${f.type}">Adjust today's workouts</button></div>`;
+const addForm = () => `<form data-form="add" class="card"><b>Add a workout</b><label>Date</label><input type="date" name="date" value="${ui.sel}"><label>Type</label><select name="type">${Object.keys(TYPES).map(k => `<option value="${k}">${TYPES[k]}</option>`).join('')}</select><label>Title</label><input type="text" name="title"><label>Distance (mi, optional)</label><input type="number" step="0.1" name="dist"><label>Description</label><input type="text" name="desc"><label>Steps, one per line (add " x3" at the end for 3 checkboxes)</label><textarea name="parts" rows="4"></textarea><button>Add</button> <button type="button" data-act="cancel">Cancel</button></form>`;
 
+/* ---------- Log (history) view ---------- */
 function vLog() {
-  const p = P(), w = p?.workouts.find(x => x.id === ui.logFor), type = w ? (w.type === 'rest' ? 'other' : w.type) : 'easy';
   const logs = [...S.logs].sort((a, b) => b.date.localeCompare(a.date));
-  return `<h2>Log a workout</h2><form data-form="log">
-  <label>Date</label><input type="date" name="date" value="${w?.date || today()}">
-  <label>Type</label><select name="type">${Object.entries(TYPES).filter(([k]) => k !== 'rest').map(([k, v]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${v}</option>`).join('')}</select>
-  <label>Distance (mi)</label><input type="number" step="0.01" name="dist" value="${w?.dist || ''}">
-  <label>Duration (min)</label><input type="number" step="0.1" name="mins">
-  <label>Effort (1-10)</label><input type="number" min="1" max="10" name="rpe">
-  <label>Body weight (optional)</label><input type="number" step="0.1" name="weight">
-  <label>Notes (sets, reps, how it felt)</label><textarea name="notes"></textarea>
-  <input type="hidden" name="wid" value="${w?.id || ''}"><button>Save</button></form>
-  <h3>History</h3>${logs.map(l => `<div class="card"><b>${l.date}</b> ${TYPES[l.type] || l.type}: ${l.dist ? l.dist + ' mi ' : ''}${l.mins ? l.mins + ' min ' : ''}${l.rpe ? 'RPE ' + l.rpe : ''}${l.weight ? ' | ' + l.weight + ' wt' : ''}<br>${esc(l.notes)} <button data-act="dellog" data-id="${l.id}">Delete</button></div>`).join('') || '<p class="muted">No logs yet</p>'}`;
+  let h = `<h2>Workout history</h2><button data-act="logform" data-id="new">+ Manual entry</button><p class="muted">Finished workouts on your plan land here automatically. Tap Edit to add time, effort or notes.</p>`;
+  if (ui.logEdit) h += logForm(ui.logEdit === 'new' ? {date:today(), type:'easy'} : S.logs.find(l => l.id === ui.logEdit) || {});
+  return h + (logs.map(l => `<div class="card"><b>${l.date}</b> ${esc(l.title || tl(l.type))} <span class="muted">(${tl(l.type)})</span><br>${[l.dist ? l.dist + ' mi' : '', l.mins ? l.mins + ' min' : '', l.rpe ? 'effort ' + l.rpe + '/10' : '', l.weight ? 'weight ' + l.weight : ''].filter(Boolean).join(' · ')}${l.notes ? '<br>' + esc(l.notes) : ''}${l.auto && !l.mins ? '<br><span class="muted">Add time for pace stats</span>' : ''}<br><button data-act="logform" data-id="${l.id}">Edit</button> <button data-act="dellog" data-id="${l.id}">Delete</button></div>`).join('') || '<p class="muted">Nothing logged yet.</p>');
 }
+const logForm = l => `<form data-form="log" class="card"><b>${l.id ? 'Edit entry' : 'New entry'}</b><input type="hidden" name="id" value="${esc(l.id)}"><label>Date</label><input type="date" name="date" value="${esc(l.date)}"><label>Type</label><select name="type">${Object.keys(TYPES).filter(k => k !== 'rest').concat('other').map(k => `<option value="${k}" ${k === l.type ? 'selected' : ''}>${tl(k)}</option>`).join('')}</select><label>Title</label><input type="text" name="title" value="${esc(l.title)}"><label>Distance (mi)</label><input type="number" step="0.01" name="dist" value="${l.dist || ''}"><label>Duration (min)</label><input type="number" step="0.1" name="mins" value="${l.mins || ''}"><label>Effort (1-10)</label><input type="number" min="1" max="10" name="rpe" value="${l.rpe || ''}"><label>Body weight (optional)</label><input type="number" step="0.1" name="weight" value="${l.weight || ''}"><label>Notes</label><textarea name="notes">${esc(l.notes)}</textarea><button>Save</button> <button type="button" data-act="cancel">Cancel</button></form>`;
 
-function chart(pts, kind, unit) {
-  if (!pts.length) return '<p class="muted">No data yet</p>';
-  const W = 320, H = 130, Pd = 22, vals = pts.map(p => p.v), max = Math.max(...vals) * 1.1 || 1, min = kind === 'line' ? Math.min(...vals) * .95 : 0;
-  const x = i => Pd + (pts.length > 1 ? i * (W - 2 * Pd) / (pts.length - 1) : (W - 2 * Pd) / 2), y = v => H - Pd - (v - min) / ((max - min) || 1) * (H - 2 * Pd);
-  let s = `<svg viewBox="0 0 ${W} ${H}" class="chart"><text x="2" y="10">${max.toFixed(1)} ${unit}</text>`;
-  if (kind === 'bar') { const bw = (W - 2 * Pd) / pts.length; pts.forEach((p, i) => s += `<rect x="${Pd + i * bw + 2}" y="${y(p.v)}" width="${bw - 4}" height="${H - Pd - y(p.v)}"/><text x="${Pd + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(p.l)}</text>`); }
-  else { s += `<polyline fill="none" stroke="#000" points="${pts.map((p, i) => x(i) + ',' + y(p.v)).join(' ')}"/>`; pts.forEach((p, i) => s += `<circle cx="${x(i)}" cy="${y(p.v)}" r="3"/><text x="${x(i)}" y="${H - 8}" text-anchor="middle">${esc(p.l)}</text>`); }
-  return s + '</svg>';
-}
-function vProg() {
-  const runs = S.logs.filter(l => RUN.includes(l.type) && l.dist), byWeek = {};
-  runs.forEach(l => { const k = monday(l.date); byWeek[k] = (byWeek[k] || 0) + l.dist; });
-  const miles = Object.keys(byWeek).sort().slice(-12).map(k => ({l:k.slice(5), v:+byWeek[k].toFixed(1)}));
-  const pace = runs.filter(l => l.mins).sort((a, b) => a.date.localeCompare(b.date)).slice(-12).map(l => ({l:l.date.slice(5), v:+(l.mins / l.dist).toFixed(2)}));
-  const wt = S.logs.filter(l => l.weight).sort((a, b) => a.date.localeCompare(b.date)).slice(-12).map(l => ({l:l.date.slice(5), v:l.weight}));
-  const p = P(), due = p ? p.workouts.filter(w => w.date <= today() && w.type !== 'rest') : [];
-  const rate = due.length ? Math.round(due.filter(w => w.done).length / due.length * 100) : 0;
-  return `<h2>Progress</h2><p><b>Plan completion so far:</b> ${rate}% (${due.filter(w => w.done).length}/${due.length})</p>
-  <h3>Weekly running mileage</h3>${chart(miles, 'bar', 'mi')}<h3>Pace (min per mile)</h3>${chart(pace, 'line', 'min/mi')}<h3>Body weight</h3>${chart(wt, 'line', '')}`;
-}
-
-function vPlans() {
-  return `<h2>Plans</h2><button data-act="tab" data-tab="new">+ New plan</button>
-  ${S.plans.map(p => `<div class="card ${p.id === S.active ? '' : 'done'}"><b>${esc(p.name)}</b> <span class="muted">${p.weeks} wks from ${p.start}</span><br><button data-act="use" data-id="${p.id}">Open</button> <button data-act="delplan" data-id="${p.id}">Delete</button></div>`).join('')}
-  <h3>Settings</h3><form data-form="settings"><label>AI proxy URL (recommended: your backend endpoint that calls the AI, keeps the key off the device)</label><input type="text" name="proxy" value="${esc(S.settings.proxy)}" placeholder="https://your-worker.example.com/plan"><label>Or Anthropic API key (personal use only; stays in this browser)</label><input type="text" name="key" value="${esc(S.settings.key)}" autocomplete="off"><button>Save</button></form>
-  <h3>Backup</h3><p class="muted">Data lives in this browser only. Clearing site data erases it, so export now and then.</p>
-  <button data-act="export">Export backup</button><label>Import backup</label><input type="file" accept=".json" data-act="import">`;
-}
-
+/* ---------- Rendering and events ---------- */
 function render() {
-  $('#app').innerHTML = {plan:vPlan, log:vLog, progress:vProg, plans:vPlans, new:vNew}[ui.tab]();
+  const v = {plan:vPlan, log:vLog, progress:vProg, nutrition:vNut, journal:vJour, profile:vProf, new:vNew}[ui.tab];
+  $('#app').innerHTML = v();
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
 }
-
-/* ---------- Actions ---------- */
-const findW = id => P().workouts.find(w => w.id === id);
-function adapt(date, kind) {
-  P().workouts.filter(w => w.date === date).forEach(w => {
-    if (kind === 'sick') Object.assign(w, {type:'rest', title:'Rest (sick)', desc:'Recovery. Resume gradually.', dist:0});
-    else if (['quality', 'long'].includes(w.type)) Object.assign(w, {type:'easy', dist:w.dist ? Math.max(1, Math.round(w.dist * .7 * 2) / 2) : 0, title:'Easy run (adjusted)', desc:'Easy effort only. Cut short if you feel off.'});
-    else if (w.type === 'strength') Object.assign(w, {type:'mobility', title:'Gentle mobility (adjusted)', desc:'Light stretching or yoga, 20-30 min.'});
-  });
-}
 const actions = {
-  tab: b => { ui.tab = b.dataset.tab; },
-  wk: b => { const p = P(); ui.week = Math.max(0, Math.min(p.weeks - 1, ui.week + +b.dataset.d)); },
-  log: b => { ui.logFor = b.dataset.id; ui.tab = 'log'; },
-  done: b => { const w = findW(b.dataset.id); w.done = !w.done; },
-  del: b => { const p = P(); p.workouts = p.workouts.filter(w => w.id !== b.dataset.id); },
-  add: b => {
-    const t = prompt('Type: ' + Object.keys(TYPES).join(', '), 'easy'); if (!t || !TYPES[t]) return;
-    P().workouts.push({id:uid(), date:b.dataset.date, type:t, title:TYPES[t], desc:prompt('Description (optional)') || '', done:false});
-  },
-  flag: b => { S.flags.push({id:uid(), date:b.dataset.date, type:b.dataset.kind}); },
-  unflag: b => { S.flags = S.flags.filter(f => f.id !== b.dataset.id); },
-  adapt: b => adapt(b.dataset.date, b.dataset.kind),
-  use: b => { S.active = b.dataset.id; setWeekToNow(P()); ui.tab = 'plan'; },
+  tab: b => { ui.tab = b.dataset.tab; ui.form = null; ui.logEdit = null; scrollTo(0, 0); },
+  sel: b => { ui.sel = b.dataset.date; ui.mon = ui.sel.slice(0, 7); },
+  mon: b => { const d = parse(ui.mon + '-01'); d.setMonth(d.getMonth() + +b.dataset.d); ui.mon = iso(d).slice(0, 7); ui.sel = ui.mon === today().slice(0, 7) ? today() : ui.mon + '-01'; },
+  wk: b => { ui.sel = add(ui.sel, +b.dataset.d); ui.mon = ui.sel.slice(0, 7); },
+  view: b => { ui.view = b.dataset.v; },
+  today: () => focusNow(P()),
+  done: b => { const w = findW(b.dataset.id); markDone(w, !w.done); },
+  del: b => { const p = P(); p.workouts = p.workouts.filter(w => w.id !== b.dataset.id); S.logs = S.logs.filter(l => l.wid !== b.dataset.id); },
+  addform: () => { ui.form = 'add'; }, healthform: () => { ui.form = 'health'; }, cancel: () => { ui.form = null; ui.logEdit = null; },
+  logform: b => { ui.logEdit = b.dataset.id; }, dellog: b => { S.logs = S.logs.filter(l => l.id !== b.dataset.id); },
+  use: b => { S.active = b.dataset.id; focusNow(P()); ui.tab = 'plan'; },
   delplan: b => { if (!confirm('Delete this plan?')) return; S.plans = S.plans.filter(p => p.id !== b.dataset.id); if (S.active === b.dataset.id) S.active = S.plans[0]?.id || null; },
-  dellog: b => { S.logs = S.logs.filter(l => l.id !== b.dataset.id); },
-  export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], {type:'application/json'})); a.download = 'zoruns-backup.json'; a.click(); return true; }
+  export: () => { download('zoruns-backup.json', JSON.stringify(S), 'application/json'); return true; },
+  ics: () => {
+    const p = P(), sc = $('#xs').value, tm = $('#xt').value; S.settings.exportTime = tm; save();
+    const mon = monday(ui.sel), ws = p.workouts.filter(w => sc === 'plan' || (sc === 'week' ? w.date >= mon && w.date <= add(mon, 6) : w.date.slice(0, 7) === ui.mon));
+    if (!ws.filter(w => w.type !== 'rest').length) { toast('Nothing to export for that range.'); return true; }
+    download(`zoruns-${sc}.ics`, icsFor(p, ws, tm), 'text/calendar'); toast(`Exported ${ws.length} workouts. Open the file to add them to your calendar.`); return true;
+  }
 };
-document.addEventListener('click', e => {
+const forms = {
+  add: (f, d) => {
+    const parts = d.get('parts').split('\n').map(s => s.trim()).filter(Boolean).map(s => { const m = s.match(/^(.*?)\s+[x×]\s*(\d{1,2})$/i); return m ? {t:m[1], n:+m[2]} : {t:s}; });
+    P().workouts.push({id:uid(), date:d.get('date'), type:d.get('type'), title:d.get('title') || tl(d.get('type')), desc:d.get('desc'), dist:+d.get('dist') || 0, done:false, parts:normParts(parts), meta:{}});
+    ui.sel = d.get('date'); ui.mon = ui.sel.slice(0, 7); ui.form = null;
+  },
+  log: (f, d) => {
+    const n = k => +d.get(k) || 0, old = S.logs.find(l => l.id === d.get('id')), l = {...old, id:old?.id || uid(), date:d.get('date'), type:d.get('type'), title:d.get('title'), dist:n('dist'), mins:n('mins'), rpe:n('rpe'), weight:n('weight'), notes:d.get('notes')};
+    if (old) Object.assign(old, l); else S.logs.push(l); ui.logEdit = null;
+  },
+  settings: (f, d) => { S.settings.key = d.get('key').trim(); S.settings.proxy = d.get('proxy').trim(); toast('Saved'); }
+};
+document.addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]'); if (!b || !actions[b.dataset.act]) return;
-  if (actions[b.dataset.act](b)) return;
+  try { if (await actions[b.dataset.act](b) === true) return; } catch (err) { toast('Error: ' + err.message); }
   save(); render();
 });
 document.addEventListener('change', e => {
-  const t = e.target;
-  if (t.dataset.act === 'move' && t.value) {
-    const w = findW(t.dataset.id), old = w.date, nd = t.value[0] === '+' || t.value[0] === '-' ? add(old, +t.value) : t.value;
-    if (!/^[+-]/.test(t.value)) P().workouts.filter(o => o.date === nd && o.id !== w.id).forEach(o => o.date = old); // swap
-    w.date = nd; save(); render();
+  const t = e.target, a = t.dataset.act;
+  if (a === 'move' && t.value) {
+    const w = findW(t.dataset.id), old = w.date, nd = /^[+-]/.test(t.value) ? add(old, +t.value) : t.value;
+    if (!/^[+-]/.test(t.value)) P().workouts.filter(o => o.date === nd && o.id !== w.id).forEach(o => o.date = old);
+    w.date = nd; S.logs.filter(l => l.wid === w.id).forEach(l => l.date = nd); save(); render();
   }
-  if (t.dataset.act === 'import' && t.files[0]) t.files[0].text().then(x => { try { S = JSON.parse(x); save(); render(); } catch { alert('Invalid backup file'); } });
+  if (a === 'part') {
+    const w = findW(t.dataset.id); w.parts[+t.dataset.p].c[+t.dataset.s] = t.checked;
+    const all = w.parts.every(x => x.c.every(Boolean)); if (all && !w.done) markDone(w, true, true); else if (!all && w.done) markDone(w, false, true); save(); render();
+  }
+  if (a === 'import' && t.files[0]) t.files[0].text().then(x => { try { S = {...DEF(), ...JSON.parse(x)}; save(); render(); } catch { toast('Invalid backup file'); } });
 });
 document.addEventListener('submit', async e => {
-  e.preventDefault(); const f = e.target, d = new FormData(f), kind = f.dataset.form;
-  if (kind === 'settings') { S.settings.key = d.get('key').trim(); S.settings.proxy = d.get('proxy').trim(); save(); alert('Saved'); return render(); }
-  if (kind === 'log') {
-    const n = k => +d.get(k) || 0, l = {id:uid(), date:d.get('date'), type:d.get('type'), dist:n('dist'), mins:n('mins'), rpe:n('rpe'), weight:n('weight'), notes:d.get('notes'), wid:d.get('wid')};
-    S.logs.push(l); const w = l.wid && P() && findW(l.wid); if (w) w.done = true; ui.logFor = null; save(); return render();
-  }
+  const f = e.target, h = f.dataset.form && forms[f.dataset.form]; if (!h) return; e.preventDefault();
+  if (e.submitter) e.submitter.disabled = true;
+  try { await h(f, new FormData(f)); } catch (err) { toast('Error: ' + err.message); }
+  save(); render();
 });
-addEventListener('DOMContentLoaded', () => { setWeekToNow(P()); render(); });
+addEventListener('DOMContentLoaded', () => { focusNow(P()); render(); });

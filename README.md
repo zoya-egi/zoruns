@@ -27,9 +27,12 @@ Open `index.html` directly, or run `python3 -m http.server` in this folder.
 
 ## Files
 
-- `index.html`: shell and bottom nav
+- `index.html`: shell and bottom nav (Current plan, Log, Progress, Nutrition, Journal, Profile)
 - `styles.css`: wireframe styles
-- `app.js`: state, plan generator, AI call, views, charts
+- `app.js`: state, calendar plan view, log, events
+- `engine.js`: exercise libraries, built-in plan generator, injury/illness/equipment adjustments, .ics export
+- `views.js`: Profile, health record, Nutrition, Journal, Progress
+- `intake.js`: intake wizard and AI coach calls
 
 ## Known limits / next ideas
 
